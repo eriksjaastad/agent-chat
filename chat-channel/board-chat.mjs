@@ -19,7 +19,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
-  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, inert, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
+  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, fetchForward, inert, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
 } from './logic.mjs'
 
 const run = promisify(execFile)
@@ -30,7 +30,7 @@ const selftestMs = Number(process.env.BOARD_CHAT_SELFTEST_MS) || SELFTEST_MS
 const replyMs = Number(process.env.BOARD_CHAT_REPLY_MS) || REPLY_MS
 const presenceDir = process.env.BOARD_CHAT_PRESENCE_DIR || join(homedir(), '.agent-chat', 'presence')
 const CLI_TIMEOUT_MS = 30_000
-const PAGE = 100 // rows per fetch; a full page is fetched again from its newest ts
+const PAGE = 100 // rows per fetch; a full page means there may be more: fetch the next oldest page
 const enabled = process.env.BOARD_CHAT === '1'
 const log = (line) => process.stderr.write(`[board-chat] ${line}\n`)
 
@@ -170,20 +170,10 @@ function push(content, meta) {
   return mcp.notification({ method: 'notifications/claude/channel', params: { content, meta } })
 }
 
-/** Every row newer than `since`, paging by ts when a page comes back full. */
-async function fetchSince(listArgs, since) {
-  const rows = []
-  for (let from = since, pages = 0; pages < 20; pages += 1) {
-    const page = JSON.parse(await chat('list', ...listArgs, '--since', from, '--limit', String(PAGE), '--json')).messages
-    rows.push(...page)
-    if (page.length < PAGE) return rows
-    log(`full page of ${PAGE} from ${from}: older rows of this window may be missed; fetching again from its newest ts`)
-    const next = newestTs(page, from)
-    if (next === from) return rows // a whole page at one ts: nothing newer to page to
-    from = next
-  }
-  return rows
-}
+/** Every row newer than `since`, a page of the oldest at a time (see fetchForward). */
+const fetchSince = (listArgs, since) => fetchForward(async (from) =>
+  JSON.parse(await chat('list', ...listArgs, '--since', from, '--limit', String(PAGE), '--oldest', '--json')).messages,
+since, PAGE)
 
 let polling = false
 async function poll() {

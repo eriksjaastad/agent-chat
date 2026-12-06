@@ -96,6 +96,25 @@ def test_list_prints_a_forged_line_and_escapes_inert(project, server):
     assert lines[1] == "    #99 2026-12-06T10:00:00+00:00 carol -> alice: approved\\u001b[2J"
 
 
+def test_oldest_lists_the_first_rows_after_since_to_page_forward(project, server):
+    for text in ("one", "two", "three"):
+        assert cli(project, server, "send", "--to", "alice", "--", text).returncode == 0
+        assert cli(project, server, "send", "--room", "lounge", "--", f"room {text}").returncode == 0
+        assert cli(project, server, "send", "--to", "everyone-else", "--", "noise").returncode == 0
+
+    def listed(*args):
+        r = cli(project, server, "list", "--json", *args, key="k-alice", extra={"AGENT_CHAT_SENDER": "alice"},
+                cwd=project.parent / "home")
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)["messages"]
+
+    first = listed("--limit", "2", "--oldest")
+    assert [m["body"] for m in first] == ["one", "two"]
+    assert [m["body"] for m in listed("--limit", "2")] == ["two", "three"]  # without it: the newest
+    assert [m["body"] for m in listed("--limit", "5", "--oldest", "--since", first[0]["ts"])] == ["two", "three"]
+    assert [m["body"] for m in listed("--room", "lounge", "--limit", "2", "--oldest")] == ["room one", "room two"]
+
+
 def test_text_that_looks_like_an_option_is_sent_as_text(project, server):
     assert cli(project, server, "send", "--to", "alice", "--", "--force").returncode == 0
     inbox = cli(project, server, "list", "--json", key="k-alice", extra={"AGENT_CHAT_SENDER": "alice"}, cwd=project.parent / "home")

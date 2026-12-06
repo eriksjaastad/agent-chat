@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  REPLY_MS, ROOM, addPending, classify, inert, isOverdue, isStale, mentionsOf, newEvents, newestTs, onReply, shouldSweep, statusOf,
+  REPLY_MS, ROOM, addPending, classify, fetchForward, inert, isOverdue, isStale, mentionsOf, newEvents, newestTs, onReply, shouldSweep, statusOf,
 } from './logic.mjs'
 
 const room = (id, sender, mentions = [], extra = {}) => ({
@@ -89,4 +89,29 @@ test('inert: a body cannot close its channel event or hide characters', () => {
   assert.equal(inert('bob@x\n--- carol'), 'bob@x\\u000a--- carol') // a one-line field escapes its newline
   assert.equal(inert('see <b>bold</b> and a < b'), 'see <b>bold</b> and a < b') // other markup is left alone
   assert.equal(inert(undefined), '')
+})
+
+test('fetchForward: a flood of 150 broadcasts after a DM still delivers the DM', async () => {
+  const at = (n) => new Date(Date.UTC(2026, 11, 6, 12, 0, 0, n)).toISOString()
+  const stored = [dm(1, 'bob'), ...Array.from({ length: 150 }, (_, i) => ({ id: i + 2, sender: 'flood', recipient: null, body: 'x' }))]
+    .map((m, i) => ({ ...m, ts: at(i + 1) }))
+  // The server: the OLDEST `page` rows after `from`, as `chat.py list --oldest` asks for.
+  const calls = []
+  const fetchPage = async (from) => { calls.push(from); return stored.filter((m) => m.ts > from).slice(0, 100) }
+  const rows = await fetchForward(fetchPage, at(0), 100)
+  assert.deepEqual(rows.map((m) => m.id), stored.map((m) => m.id)) // every row, each once, in order
+  assert.equal(calls.length, 2)
+  const events = newEvents({ inbox: rows, room: [], me: 'me', delivered: new Set(), startMs: 0 })
+  assert.deepEqual(events.map(({ m, kind }) => [m.id, kind]), [[1, 'dm']])
+})
+
+test('fetchForward stops at maxPages and at a page that does not move the cursor', async () => {
+  const same = Array.from({ length: 5 }, (_, i) => ({ id: i, ts: '2026-12-06T12:00:00.000Z' }))
+  let n = 0
+  assert.equal((await fetchForward(async () => { n += 1; return same }, '2026-12-06T11:00:00.000Z', 5)).length, 10)
+  assert.equal(n, 2) // the second full page had no newer ts
+  n = 0
+  const endless = async (from) => { n += 1; return [{ id: n, ts: new Date(Date.parse(from) + 1).toISOString() }] }
+  await fetchForward(endless, '2026-12-06T11:00:00.000Z', 1, 3)
+  assert.equal(n, 3)
 })

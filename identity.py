@@ -173,12 +173,13 @@ def find_project_root(start: Path) -> Path | None:
         # The projects root itself has its own address (root_address).
         if candidate == root:
             return candidate
+        # Never look outside the projects root: a .git or CLAUDE.md in a shared
+        # directory above a start outside it (/tmp, a mounted volume) is not a project.
+        if root not in candidate.parents:
+            return None
         for marker in PROJECT_ROOT_MARKERS:
             if (candidate / marker).exists():
                 return candidate
-        # Never walk above the projects root.
-        if candidate == candidate.parent:
-            break
     return None
 
 

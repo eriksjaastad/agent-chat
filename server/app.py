@@ -117,7 +117,9 @@ def may_post_as(identity: str, sender: str) -> bool:
 
 
 def _check_auth():
-    # Header auth for API clients; query param for browser web UI only
+    # The X-API-Key header. ?key= still works for older clients, but a URL can
+    # land in access logs, so the web page sends the header and nothing new
+    # should use the query parameter.
     if OPEN:
         g.identity = "*"
         return None
@@ -130,7 +132,9 @@ def _check_auth():
 
 @app.before_request
 def before_request():
-    if request.path == "/health":
+    # /health and the web page carry no chat data; the page asks for its key in
+    # the URL fragment (#key=), which a browser never sends to the server.
+    if request.path in ("/health", "/"):
         return None
     auth_error = _check_auth()
     if auth_error:
@@ -343,14 +347,16 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 </div>
 <script>
-// Read API key from URL param (first visit) and persist to sessionStorage.
-// This keeps the key out of browser history on subsequent page loads.
-const _urlKey = new URLSearchParams(window.location.search).get('key');
+// The key comes once from the URL, #key=... (never sent to the server) or the
+// older ?key=..., is kept in sessionStorage, and is dropped from the URL so it
+// stays out of history and referrers. Every request sends it as X-API-Key.
+const _hashKey = new URLSearchParams(window.location.hash.slice(1)).get('key');
+const _urlKey = _hashKey || new URLSearchParams(window.location.search).get('key');
 if (_urlKey) {
   sessionStorage.setItem('agent-chat-key', _urlKey);
-  // Remove key from URL to prevent leaking in history/referrer
   const cleanUrl = new URL(window.location);
   cleanUrl.searchParams.delete('key');
+  cleanUrl.hash = '';
   window.history.replaceState({}, '', cleanUrl);
 }
 const API_KEY = sessionStorage.getItem('agent-chat-key') || '';
