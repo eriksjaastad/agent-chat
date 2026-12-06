@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  REPLY_MS, ROOM, addPending, classify, isOverdue, isStale, mentionsOf, newEvents, newestTs, onReply, shouldSweep, statusOf,
+} from './logic.mjs'
+
+const room = (id, sender, mentions = [], extra = {}) => ({
+  id, sender, recipient: `room:${ROOM}`, body: 'x', metadata: JSON.stringify({ room: ROOM, mentions }), ...extra,
+})
+const dm = (id, sender, recipient = 'me') => ({ id, sender, recipient, body: 'x' })
+
+test('what wakes me', () => {
+  assert.equal(classify(dm(1, 'bob'), 'me', 'inbox'), 'dm')
+  assert.equal(classify(room(2, 'bob'), 'me', 'room'), 'room')
+  assert.equal(classify(room(3, 'bob', ['me']), 'me', 'room'), 'mention')
+  assert.equal(classify(room(4, 'bob', ['alice']), 'me', 'room'), null) // addressed to someone else
+  assert.equal(classify(room(5, 'me'), 'me', 'room'), null) // own post
+  assert.equal(classify(dm(6, 'me'), 'me', 'inbox'), null)
+  assert.equal(classify({ id: 7, sender: 'bob', recipient: null }, 'me', 'inbox'), null) // broadcast
+  assert.equal(classify(room(8, 'bob', [], { recipient: 'room:other' }), 'me', 'room'), null)
+  assert.equal(classify(room(9, 'bob', ['me']), 'me@laptop', 'room'), 'mention') // qualified self
+})
+
+test('mentions come from object or JSON metadata, bad metadata means none', () => {
+  assert.deepEqual(mentionsOf({ metadata: { mentions: ['A'] } }), ['a'])
+  assert.deepEqual(mentionsOf({ metadata: 'not json' }), [])
+  assert.deepEqual(mentionsOf({}), [])
+})
+
+test('delivery is by time: old history is skipped, each id once, a failed push is redelivered', () => {
+  const start = Date.parse('2026-01-01T00:00:10Z')
+  const at = (id, sec, m) => ({ ...m, id, ts: `2026-01-01T00:00:${sec}Z` })
+  const inbox = [at(1, '05', dm(1, 'bob')), at(2, '11', dm(2, 'bob'))]
+  const rm = [at(3, '12', room(3, 'bob')), at(4, '13', room(4, 'bob', ['alice'])), at(5, '14', room(5, 'bob'))]
+  const ids = (delivered) => newEvents({ inbox, room: rm, me: 'me', delivered, startMs: start }).map((e) => e.m.id)
+  assert.deepEqual(ids(new Set()), [2, 3, 5]) // 1 is history, 4 is for alice
+  assert.deepEqual(ids(new Set(['2'])), [3, 5]) // push of 3 failed: 3 and 5 are still due
+  assert.deepEqual(ids(new Set(['2', '3', '5'])), [])
+})
+
+test('newestTs picks the latest ts by time, not by text', () => {
+  assert.equal(newestTs([{ ts: '2026-01-01T00:00:02Z' }, { ts: '2026-01-01T00:00:09Z' }], 'x'), '2026-01-01T00:00:09Z')
+  assert.equal(newestTs([], 'keep'), 'keep')
+})
+
+test('watchdog: overdue after REPLY_MS, a later reply clears it', () => {
+  let p = addPending(new Map(), 5, 1000)
+  assert.equal(isOverdue(p, 1000 + REPLY_MS - 1), false)
+  assert.equal(isOverdue(p, 1000 + REPLY_MS), true)
+  assert.equal(statusOf({ phase: 'live', failures: 0, pending: p, now: 1000 + REPLY_MS }), 'not-replying')
+  p = onReply(p, 99, 1000 + REPLY_MS) // a reply to anything clears the overdue one
+  assert.equal(p.size, 0)
+  p = addPending(addPending(new Map(), 1, 0), 2, 100)
+  assert.deepEqual([...onReply(p, 1, 200).keys()], ['2']) // answering one leaves the in-time other
+})
+
+test('status: error outranks no-channel and not-replying', () => {
+  const overdue = addPending(new Map(), 1, 0)
+  const now = REPLY_MS
+  assert.equal(statusOf({ phase: 'no-channel', failures: 0, pending: overdue, now }), 'no-channel')
+  assert.equal(statusOf({ phase: 'selftest', failures: Infinity, pending: new Map(), now }), 'error')
+  assert.equal(statusOf({ phase: 'no-channel', failures: 9, pending: overdue, now }), 'error')
+  assert.equal(statusOf({ phase: 'selftest', failures: 0, pending: new Map(), now }), 'starting')
+  assert.equal(statusOf({ phase: 'live', failures: 3, pending: overdue, now }), 'error')
+  assert.equal(statusOf({ phase: 'live', failures: 2, pending: new Map(), now }), 'live')
+})
+
+test('presence staleness', () => {
+  const now = Date.parse('2026-01-01T00:01:00Z')
+  assert.equal(isStale('2026-01-01T00:00:31Z', now), false)
+  assert.equal(isStale('2026-01-01T00:00:29Z', now), true)
+  assert.equal(isStale('garbage', now), true)
+})
+
+test('sweep needs stale AND dead', () => {
+  const now = Date.parse('2026-01-01T00:10:00Z')
+  const old = { seen_at: '2026-01-01T00:00:00Z' }
+  const fresh = { seen_at: '2026-01-01T00:09:50Z' }
+  assert.equal(shouldSweep(old, now, false), true)
+  assert.equal(shouldSweep(old, now, true), false)
+  assert.equal(shouldSweep(fresh, now, false), false)
+})

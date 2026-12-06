@@ -1,0 +1,39 @@
+# The Dockerfile does `COPY . .`, and `gcloud run deploy --source .` uploads
+# the build context regardless of .gitignore. Without this file, local dev
+# databases and bytecode get baked into the deployed image.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local dev database — never belongs in a deployed image.
+chat_dev.db
+*.db
+
+.venv/
+venv/
+.env
+.DS_Store
+
+# Client-side: the image only needs server/ and its requirements.
+install-hooks.sh
+
+# Repo-only files: the image needs only server/ and its requirements.
+tests/
+chat-channel/
+scripts/
+AGENTS.md
+CLAUDE.md
+README.md
+pyproject.toml
+uv.lock
+.python-version
+.gitignore
+.hypothesis/
+deploy.env
+deploy.env.example
+.github/
+LICENSE
+SECURITY.md
+CLAUDE.local.md
+chat.py

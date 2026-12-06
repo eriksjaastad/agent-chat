@@ -1,0 +1,101 @@
+// Pure decisions for the board-chat channel server: which chat messages wake
+// this tab, the delivery watchdog and presence staleness. No I/O, so node:test covers it.
+
+// The one room the channel follows. Any web page that shows this room must use the same name.
+export const ROOM = 'chat'
+// Rooms a tab follows: the main room, and chat-test where automated dialogue checks post.
+// A reply goes back to the room its message came from.
+export const ROOMS = [ROOM, 'chat-test']
+export const SELFTEST_MS = 60_000 // how long the self-test waits for chat_ready
+export const REPLY_MS = 5 * 60_000 // how long a direct message/@mention may go unanswered
+export const STALE_MS = 30_000 // a presence file older than this means the tab is gone
+
+/** `me@laptop` -> `me`; mentions are stored as bare lowercase names. */
+const bare = (address) => String(address).split('@')[0].toLowerCase()
+
+/** Mentions of a stored room post: metadata (object or JSON string), else none. */
+export function mentionsOf(m) {
+  let meta = m.metadata
+  if (typeof meta === 'string') {
+    try { meta = JSON.parse(meta) } catch { meta = null }
+  }
+  return Array.isArray(meta?.mentions) ? meta.mentions.map((x) => String(x).toLowerCase()) : []
+}
+
+/**
+ * What a message means for `me`: 'dm', 'room' (for everyone), 'mention' (@me), or null.
+ * `source` says where it was fetched: 'inbox' or 'room'. Own posts, broadcasts, other
+ * rooms, and room posts that only @mention someone else are null.
+ */
+export function classify(m, me, source) {
+  if (bare(m.sender ?? '') === bare(me)) return null
+  const recipient = m.recipient ?? ''
+  if (source === 'inbox') return recipient && !recipient.startsWith('room:') ? 'dm' : null
+  if (!ROOMS.some((r) => recipient === `room:${r}`)) return null
+  const mentions = mentionsOf(m)
+  if (mentions.length === 0) return 'room'
+  return mentions.includes(bare(me)) ? 'mention' : null
+}
+
+/**
+ * Events to push, oldest first: messages that reached me, were sent after `startMs`,
+ * and are not in `delivered` yet. Delivery is by time, not by a first read, so a failed
+ * poll or push loses nothing: the caller adds an id to `delivered` only after its push.
+ */
+export function newEvents({ inbox, room, me, delivered, startMs }) {
+  const tagged = [
+    ...inbox.map((m) => ({ m, source: 'inbox' })),
+    ...room.map((m) => ({ m, source: 'room' })),
+  ].filter(({ m }) => !delivered.has(String(m.id)) && Date.parse(m.ts) > startMs)
+    .sort((a, b) => a.m.id - b.m.id)
+  const events = []
+  for (const { m, source } of tagged) {
+    const kind = classify(m, me, source)
+    if (kind) events.push({ m, kind })
+  }
+  return events
+}
+
+/** The newest `ts` (original string) among rows, or `fallback` when there are none. */
+export function newestTs(rows, fallback) {
+  let best = fallback
+  for (const { ts } of rows) if (!Number.isNaN(Date.parse(ts)) && (best === fallback || Date.parse(ts) > Date.parse(best))) best = ts
+  return best
+}
+
+/** Does this kind of message demand an answer (so the watchdog times it)? */
+export const needsReply = (kind) => kind === 'dm' || kind === 'mention'
+
+/** Watchdog state: `pending` maps msg_id -> deadline (ms epoch). */
+export function addPending(pending, id, now, replyMs = REPLY_MS) {
+  return new Map(pending).set(String(id), now + replyMs)
+}
+
+export const isOverdue = (pending, now) => [...pending.values()].some((due) => now >= due)
+
+/** A successful reply answers its message and clears every overdue one ("a later reply clears it"). */
+export function onReply(pending, id, now) {
+  const next = new Map()
+  for (const [k, due] of pending) if (k !== String(id) && now < due) next.set(k, due)
+  return next
+}
+
+/**
+ * The single status shown in presence. `phase` is 'selftest' | 'live' | 'no-channel'.
+ * error outranks the rest; then no-channel (the tab can't hear us at all).
+ */
+export function statusOf({ phase, failures, pending, now, maxFailures = 3 }) {
+  if (failures >= maxFailures) return 'error' // a server that can't reach the client outranks what the tab hears
+  if (phase === 'no-channel') return 'no-channel'
+  if (phase === 'selftest') return 'starting'
+  return isOverdue(pending, now) ? 'not-replying' : 'live'
+}
+
+/** A reader treats a presence record as gone when its seen_at is too old (or unreadable). */
+export function isStale(seenAt, now, staleMs = STALE_MS) {
+  const t = Date.parse(seenAt)
+  return Number.isNaN(t) || now - t > staleMs
+}
+
+/** On startup, a presence file is swept only when it is stale AND its process is dead. */
+export const shouldSweep = (record, now, pidAlive) => isStale(record?.seen_at, now) && !pidAlive

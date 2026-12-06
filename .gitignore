@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.venv/
+*.db
+node_modules/
+.DS_Store
+PROGRESS.md
+deploy.env
+.env
+.env.*
+CLAUDE.local.md
+chat_dev.db

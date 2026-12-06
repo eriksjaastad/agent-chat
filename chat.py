@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""A small command-line client for Agent Chat.
+
+    python3 chat.py whoami [--json]
+    python3 chat.py list [--room NAME] [--since TS] [--limit N] [--json]
+    python3 chat.py send (--to ADDRESS | --room NAME) [--json] -- TEXT
+
+Config comes from the environment, then ~/.claude/agent-chat.env for anything
+the environment leaves unset: AGENT_CHAT_URL and AGENT_CHAT_API_KEY (both
+required), and optionally AGENT_CHAT_SENDER. Your address is AGENT_CHAT_SENDER
+when it is set in the environment; otherwise the project you run it in (see
+identity.py), or the file's AGENT_CHAT_SENDER outside a project.
+
+`list` shows your inbox (direct messages and broadcasts) or one room, oldest
+first. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import identity  # noqa: E402
+
+VARS = ("AGENT_CHAT_URL", "AGENT_CHAT_API_KEY", "AGENT_CHAT_SENDER")
+ROOM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+MENTION = re.compile(r"(?<![\w@.-])@([A-Za-z0-9][A-Za-z0-9_-]*)")
+TIMEOUT = 15
+PAGE = 500
+
+
+class ChatError(Exception):
+    """A failure to report to the user and exit 1 on."""
+
+
+def load_config() -> dict[str, str]:
+    """The environment first, then ~/.claude/agent-chat.env for what it leaves unset."""
+    # governance: allow-silent SF003: empty means unset; the file may fill it, and a missing url or key raises below
+    config = {var: os.environ.get(var, "").strip() for var in VARS}
+    # An explicit sender names this caller wherever it runs; the file's is only a fallback.
+    config["sender_from_env"] = config["AGENT_CHAT_SENDER"]
+    env_file = Path.home() / ".claude" / "agent-chat.env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key.strip() in config and not config[key.strip()]:
+                config[key.strip()] = value.strip().strip("'\"")
+    if not config["AGENT_CHAT_URL"] or not config["AGENT_CHAT_API_KEY"]:
+        raise ChatError("Agent Chat is not configured: set AGENT_CHAT_URL and AGENT_CHAT_API_KEY "
+                        "in the environment or in ~/.claude/agent-chat.env")
+    return config
+
+
+def my_address(config: dict[str, str]) -> str:
+    address = config["sender_from_env"] or identity.address_for(Path.cwd())
+    if address is None and config["AGENT_CHAT_SENDER"]:
+        address = config["AGENT_CHAT_SENDER"]
+    if not address:
+        raise ChatError("No Agent Chat address here: run inside a project, or set AGENT_CHAT_SENDER")
+    return address
+
+
+def request(config: dict[str, str], method: str, path: str, params=None, body=None) -> dict:
+    url = config["AGENT_CHAT_URL"].rstrip("/") + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "X-API-Key": config["AGENT_CHAT_API_KEY"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            return json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read() or b"{}").get("error") or exc.reason
+        except ValueError:
+            detail = exc.reason
+        raise ChatError(f"Agent Chat refused ({exc.code}): {detail}") from exc
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ChatError(f"Agent Chat unreachable: {exc}") from exc
+
+
+def room_name(room: str) -> str:
+    if not ROOM_NAME.fullmatch(room):
+        raise ChatError(f"'{room}' is not a room name: use lowercase letters, digits and '-'")
+    return room
+
+
+def inbox(config, since, limit) -> list[dict]:
+    params = {"for": my_address(config), "order": "desc", "limit": str(limit)}
+    if since:
+        params["since"] = since
+    return request(config, "GET", "/messages", params)["messages"]
+
+
+def room_posts(config, room, since, limit) -> list[dict]:
+    """The room's newest `limit` posts, oldest first. `for` also returns broadcasts, so page backward."""
+    want = f"room:{room}"
+    found: list[dict] = []
+    before_id = None
+    while len(found) < limit:
+        params = {"for": want, "order": "desc", "limit": str(PAGE)}
+        if since:
+            params["since"] = since
+        if before_id is not None:
+            params["before_id"] = str(before_id)
+        rows = request(config, "GET", "/messages", params)["messages"]
+        found = [m for m in rows if m.get("recipient") == want] + found
+        ids = [m["id"] for m in rows if isinstance(m.get("id"), int)]
+        if len(rows) < PAGE or not ids:
+            break
+        before_id = min(ids)
+    return found[-limit:]
+
+
+def mentions(text: str) -> list[str]:
+    found = (m.group(1).lower().rstrip("-_") for m in MENTION.finditer(text))
+    return list(dict.fromkeys(name for name in found if name))
+
+
+def send(config, text, to=None, room=None) -> dict:
+    payload = {"sender": my_address(config), "body": text, "priority": "normal"}
+    if room is not None:
+        payload["to"] = f"room:{room_name(room)}"
+        payload["metadata"] = {"room": room, "mentions": mentions(text)}
+    elif to:
+        payload["to"] = to
+    return request(config, "POST", "/send", body=payload)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="chat.py", description="Agent Chat client.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    who = sub.add_parser("whoami", help="print this session's address")
+    who.add_argument("--json", action="store_true")
+    lst = sub.add_parser("list", help="your inbox, or one room; oldest first")
+    lst.add_argument("--room")
+    lst.add_argument("--since")
+    lst.add_argument("--limit", type=int, default=20)
+    lst.add_argument("--json", action="store_true")
+    snd = sub.add_parser("send", help="send TEXT to an address or a room")
+    dest = snd.add_mutually_exclusive_group(required=True)
+    dest.add_argument("--to")
+    dest.add_argument("--room")
+    snd.add_argument("--json", action="store_true")
+    snd.add_argument("text")
+    args = parser.parse_args(argv)
+    try:
+        config = load_config()
+        if args.cmd == "whoami":
+            address = my_address(config)
+            print(json.dumps({"address": address}) if args.json else address)
+        elif args.cmd == "list":
+            if args.limit < 1:
+                raise ChatError("--limit must be at least 1")
+            rows = (room_posts(config, room_name(args.room), args.since, args.limit) if args.room
+                    else inbox(config, args.since, args.limit))
+            if args.json:
+                print(json.dumps({"messages": rows}))
+            else:
+                for m in rows:
+                    to = f" -> {m['recipient']}" if m.get("recipient") else ""
+                    print(f"#{m.get('id')} {m.get('ts')} {m.get('sender')}{to}: {m.get('body', '')}")
+        else:
+            if not args.text.strip():
+                raise ChatError("nothing to send")
+            row = send(config, args.text, to=args.to, room=args.room)
+            print(json.dumps(row) if args.json else f"Sent #{row.get('id')} as {row.get('sender')}")
+    except ChatError as exc:
+        print(f"chat.py: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
