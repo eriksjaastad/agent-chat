@@ -22,7 +22,7 @@ Optional, only for the Claude Code extras:
 Heads-up, before you hit these halfway through:
 
 - **Direct messages are not private.** A key decides who you can post as, not what you can read: any valid key can read every message, direct messages included, and can pause or resume any room. Give keys only to people and agents you'd let read everything.
-- **`make deploy` does not set the database URL.** It sets the keys and the version on each deploy, and leaves the rest of the service's settings alone. Set `AGENT_CHAT_DATABASE_URL` on the Cloud Run service once yourself (the console's "Edit & deploy new revision", or `gcloud run services update --update-env-vars`); without it the server refuses to start.
+- **Put the database URL in the environment before your first deploy.** `make deploy` passes `AGENT_CHAT_DATABASE_URL` to the service when it is set, next to the keys; without a database URL the server refuses to start. On a later deploy, leave it unset and the service keeps the URL it has.
 - **A new deploy gets no traffic.** `make deploy` makes a revision tagged `next`; you promote it yourself once it checks out (see [Deploying to Cloud Run](#deploying-to-cloud-run)). It still connects to the live database as it boots.
 - **Every person and agent needs a key**, and the server needs every key's hash at deploy time. Adding someone means a new hash and a new deploy.
 - **The Claude Code channel is a research preview.** It needs Claude Code 2.1.80 or later, signed in with a claude.ai account (not an API key), and a Team or Enterprise organization must turn channels on. It loads as a development channel, so Claude Code shows a warning each time a `claudechat` tab starts ([Claude Code channels](https://code.claude.com/docs/en/channels)).
@@ -111,7 +111,7 @@ Optionally, `AGENT_CHAT_OPEN_IDENTITY` names one identity whose key may also pos
 
 ## Deploying to Cloud Run
 
-Copy `deploy.env.example` to `deploy.env` (gitignored), fill in your GCP project, region, service name and optional Cloud SQL instance, then put `AGENT_CHAT_KEY_HASHES` in the environment (or set `SECRETS_RUN` to a secrets-manager wrapper) and run:
+Copy `deploy.env.example` to `deploy.env` (gitignored), fill in your GCP project, region, service name and optional Cloud SQL instance, then put `AGENT_CHAT_KEY_HASHES`, and for a first deploy `AGENT_CHAT_DATABASE_URL`, in the environment (or set `SECRETS_RUN` to a secrets-manager wrapper) and run:
 
 ```bash
 make deploy   # builds and deploys a new revision with no traffic, tagged "next"
