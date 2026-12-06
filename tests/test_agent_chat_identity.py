@@ -64,6 +64,15 @@ class TestProjectNameResolution:
         outside.mkdir()
         assert identity.project_name_for(outside) is None
 
+    def test_a_marker_above_a_start_outside_the_root_is_not_a_project(self, projects, tmp_path):
+        """A shared directory (/tmp, say) holding a CLAUDE.md must not name an agent started below it."""
+        shared = tmp_path / "shared"
+        (shared / "scratch").mkdir(parents=True)
+        (shared / "CLAUDE.md").write_text("x")
+        (shared / ".git").mkdir()
+        assert identity.project_name_for(shared / "scratch") is None
+        assert identity.address_for(shared / "scratch") is None
+
     def test_path_layout_does_not_affect_the_address(self, tmp_path, monkeypatch):
         """Another machine nests projects differently; the address must not care."""
         alt = tmp_path / "different" / "layout"

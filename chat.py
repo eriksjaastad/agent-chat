@@ -94,16 +94,34 @@ def room_name(room: str) -> str:
     return room
 
 
-def inbox(config, since, limit) -> list[dict]:
-    params = {"for": my_address(config), "order": "desc", "limit": str(limit)}
+def inbox(config, since, limit, oldest=False) -> list[dict]:
+    """The newest `limit` messages after since, or with oldest the first `limit` (to page forward)."""
+    params = {"for": my_address(config), "order": "asc" if oldest else "desc", "limit": str(limit)}
     if since:
         params["since"] = since
     return request(config, "GET", "/messages", params)["messages"]
 
 
-def room_posts(config, room, since, limit) -> list[dict]:
-    """The room's newest `limit` posts, oldest first. `for` also returns broadcasts, so page backward."""
+def room_posts(config, room, since, limit, oldest=False) -> list[dict]:
+    """The room's newest `limit` posts, or with oldest its first `limit` after since; oldest first either way.
+
+    `for` also returns broadcasts, so a page can hold few room posts: page on
+    (backward from the newest, or forward from since) until there are enough.
+    """
     want = f"room:{room}"
+    if oldest:
+        first: list[dict] = []
+        cursor = since
+        while len(first) < limit:
+            params = {"for": want, "order": "asc", "limit": str(PAGE)}
+            if cursor:
+                params["since"] = cursor
+            rows = request(config, "GET", "/messages", params)["messages"]
+            first += [m for m in rows if m.get("recipient") == want]
+            if len(rows) < PAGE or not rows[-1].get("ts"):
+                break
+            cursor = rows[-1]["ts"]
+        return first[:limit]
     found: list[dict] = []
     before_id = None
     while len(found) < limit:
@@ -145,6 +163,7 @@ def main(argv=None) -> int:
     lst.add_argument("--room")
     lst.add_argument("--since")
     lst.add_argument("--limit", type=int, default=20)
+    lst.add_argument("--oldest", action="store_true", help="the first LIMIT after --since, not the newest (to page forward)")
     lst.add_argument("--json", action="store_true")
     snd = sub.add_parser("send", help="send TEXT to an address or a room")
     dest = snd.add_mutually_exclusive_group(required=True)
@@ -161,8 +180,8 @@ def main(argv=None) -> int:
         elif args.cmd == "list":
             if args.limit < 1:
                 raise ChatError("--limit must be at least 1")
-            rows = (room_posts(config, room_name(args.room), args.since, args.limit) if args.room
-                    else inbox(config, args.since, args.limit))
+            rows = (room_posts(config, room_name(args.room), args.since, args.limit, args.oldest) if args.room
+                    else inbox(config, args.since, args.limit, args.oldest))
             if args.json:
                 print(json.dumps({"messages": rows}))
             else:

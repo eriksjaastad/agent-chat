@@ -197,3 +197,10 @@ def test_metadata_nested_past_any_parser_limit_gets_400_not_500(client):
     r = client.post("/send", data='{"sender":"alice","body":"hi","metadata":' + deep + "}",
                     content_type="application/json", headers={"X-API-Key": KEYS["alice"]})
     assert r.status_code == 400
+
+
+def test_the_web_page_loads_without_a_key_and_the_api_still_needs_one(client):
+    page = client.get("/")
+    assert page.status_code == 200 and b"X-API-Key" in page.data and b"location.hash" in page.data
+    assert client.get("/messages").status_code == 401
+    assert client.get("/messages", headers={"X-API-Key": KEYS["alice"]}).status_code == 200

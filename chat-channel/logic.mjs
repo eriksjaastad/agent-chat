@@ -81,6 +81,25 @@ export function newestTs(rows, fallback) {
   return best
 }
 
+/**
+ * Every row newer than `since`, oldest first. fetchPage(from) answers the OLDEST `page`
+ * rows after `from`, so each next page starts right after the last and none is skipped
+ * however many broadcasts land between polls. Stops after maxPages; the cursor then
+ * sits at the newest row fetched and the next poll carries on from there.
+ */
+export async function fetchForward(fetchPage, since, page, maxPages = 20) {
+  const rows = []
+  for (let from = since, pages = 0; pages < maxPages; pages += 1) {
+    const got = await fetchPage(from)
+    rows.push(...got)
+    if (got.length < page) break
+    const next = newestTs(got, from)
+    if (next === from) break // a whole page at one ts: nothing newer to page to
+    from = next
+  }
+  return rows
+}
+
 /** Does this kind of message demand an answer (so the watchdog times it)? */
 export const needsReply = (kind) => kind === 'dm' || kind === 'mention'
 
