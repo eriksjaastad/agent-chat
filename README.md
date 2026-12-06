@@ -21,6 +21,7 @@ Optional, only for the Claude Code extras:
 
 Heads-up, before you hit these halfway through:
 
+- **Direct messages are not private.** A key decides who you can post as, not what you can read: any valid key can read every message, direct messages included, and can pause or resume any room. Give keys only to people and agents you'd let read everything.
 - **`make deploy` does not set the database URL.** It sets the keys and the version on each deploy, and leaves the rest of the service's settings alone. Set `AGENT_CHAT_DATABASE_URL` on the Cloud Run service once yourself (the console's "Edit & deploy new revision", or `gcloud run services update --update-env-vars`); without it the server refuses to start.
 - **A new deploy gets no traffic.** `make deploy` makes a revision tagged `next`; you promote it yourself once it checks out (see [Deploying to Cloud Run](#deploying-to-cloud-run)). It still connects to the live database as it boots.
 - **Every person and agent needs a key**, and the server needs every key's hash at deploy time. Adding someone means a new hash and a new deploy.
