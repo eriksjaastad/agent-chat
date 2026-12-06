@@ -3,7 +3,6 @@
 # Deploy settings live in deploy.env (gitignored); copy deploy.env.example.
 -include deploy.env
 
-comma := ,
 REQUIRED := GCP_PROJECT GCP_REGION SERVICE
 
 test:  ## pytest + chat-channel node tests; offline, no secrets.
@@ -22,8 +21,10 @@ test:  ## pytest + chat-channel node tests; offline, no secrets.
 #
 # --update-env-vars MERGES; never --set-env-vars, which replaces the service's
 # whole env. AGENT_CHAT_KEY_HASHES must be in the environment; SECRETS_RUN can
-# wrap the command in a secrets manager. Values use ';' inside because gcloud
-# splits --update-env-vars on commas.
+# wrap the command in a secrets manager. AGENT_CHAT_DATABASE_URL goes along
+# too when it is in the environment, so a first deploy has its database; unset,
+# the service keeps the URL it already has. The list is split on '|' (gcloud's
+# ^|^ custom delimiter), so a comma in a database URL can't split it.
 check-config:
 	@$(foreach v,$(REQUIRED),test -n "$($(v))" || { echo "$(v) is not set: copy deploy.env.example to deploy.env and fill it in" >&2; exit 1; };)
 
@@ -33,7 +34,7 @@ deploy: check-config  ## Build + deploy to Cloud Run with no traffic, tagged "ne
 	  gcloud run deploy $(SERVICE) --source . \
 	    --project $(GCP_PROJECT) --region $(GCP_REGION) \
 	    $(if $(CLOUDSQL_INSTANCE),--add-cloudsql-instances $(CLOUDSQL_INSTANCE)) \
-	    --update-env-vars "AGENT_CHAT_VERSION=$$(git rev-parse --short HEAD),AGENT_CHAT_KEY_HASHES=$$AGENT_CHAT_KEY_HASHES$(if $(OPEN_IDENTITY),$(comma)AGENT_CHAT_OPEN_IDENTITY=$(OPEN_IDENTITY))" \
+	    --update-env-vars "^|^AGENT_CHAT_VERSION=$$(git rev-parse --short HEAD)|AGENT_CHAT_KEY_HASHES=$$AGENT_CHAT_KEY_HASHES$(if $(OPEN_IDENTITY),|AGENT_CHAT_OPEN_IDENTITY=$(OPEN_IDENTITY))$${AGENT_CHAT_DATABASE_URL:+|AGENT_CHAT_DATABASE_URL=$$AGENT_CHAT_DATABASE_URL}" \
 	    --allow-unauthenticated --max-instances 3 \
 	    --no-traffic --tag next'
 
