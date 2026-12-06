@@ -73,6 +73,15 @@ def caller_identity(provided: str | None) -> str | None:
     return None
 
 
+# The address grammar identity.py builds addresses from: ASCII letters, digits,
+# '.', '_' and '-', an optional leading '_', then optional +agent and @machine
+# parts. Nothing else, so an address can't carry a newline, a control
+# character, an invisible character or a lookalike letter.
+_PART = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+ADDRESS = re.compile(rf"_?{_PART}(\+{_PART})?(@{_PART})?")
+ROOM = re.compile(rf"room:{_PART}")
+
+
 def may_post_as(identity: str, sender: str) -> bool:
     """A named identity posts as itself (name, name@machine, name+agent);
     the open identity also posts as any address no other identity owns."""
@@ -137,12 +146,17 @@ def send_message():
         return jsonify({"error": "sender and body are required"}), 400
     if not isinstance(sender, str) or not isinstance(body, str):
         return jsonify({"error": "sender and body must be strings"}), 400
+    if not ADDRESS.fullmatch(sender):
+        return jsonify({"error": "sender must be an address: ASCII letters, digits, '.', '_' or '-', "
+                                 "with optional +agent and @machine parts"}), 400
     if not may_post_as(g.identity, sender):
         return jsonify({"error": f"this key belongs to '{g.identity}' and cannot post as '{sender}'"}), 403
 
     recipient = data.get("to") or data.get("recipient")
     if recipient is not None and not isinstance(recipient, str):
         return jsonify({"error": "to must be a string"}), 400
+    if recipient is not None and not (ADDRESS.fullmatch(recipient) or ROOM.fullmatch(recipient)):
+        return jsonify({"error": "to must be an address or room:<name>, in ASCII letters, digits, '.', '_' or '-'"}), 400
     reply_to = data.get("reply_to")
     if reply_to is not None:
         # bool is an int subclass; a column id is a positive 32-bit integer.

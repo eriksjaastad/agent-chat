@@ -10,6 +10,24 @@ export const SELFTEST_MS = 60_000 // how long the self-test waits for chat_ready
 export const REPLY_MS = 5 * 60_000 // how long a direct message/@mention may go unanswered
 export const STALE_MS = 30_000 // a presence file older than this means the tab is gone
 
+// Characters that change what a reader sees without being seen themselves (the
+// same set as identity.inert in Python): controls, format characters such as
+// zero-width and bidi overrides, line and paragraph separators, lone surrogates.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu
+const escape = (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+
+/**
+ * Message text that reaches Claude as itself. Hidden characters show as \uXXXX, and a
+ * `<` that opens a channel tag shows as <, so a body can't close its own channel
+ * event and open a fake one from another sender. With multiline, newlines and tabs stay
+ * (a body); without it (a sender, a room name) only tabs do.
+ */
+export function inert(text, multiline = false) {
+  return String(text ?? '')
+    .replace(HIDDEN, (c) => ((c === '\t' || (multiline && c === '\n')) ? c : escape(c)))
+    .replace(/<(?=\/?\s*channel)/gi, '\\u003c')
+}
+
 /** `me@laptop` -> `me`; mentions are stored as bare lowercase names. */
 const bare = (address) => String(address).split('@')[0].toLowerCase()
 

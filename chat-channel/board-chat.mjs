@@ -19,7 +19,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
-  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
+  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, inert, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
 } from './logic.mjs'
 
 const run = promisify(execFile)
@@ -197,14 +197,16 @@ async function poll() {
     for (const { m, kind } of newEvents({ inbox, room, me, delivered, startMs })) {
       const id = String(m.id)
       const roomName = String(m.recipient ?? '').replace(/^room:/, '')
-      await push(m.body ?? '', kind === 'dm'
-        ? { sender: m.sender, msg_id: id, kind: 'dm' }
-        : { sender: m.sender, msg_id: id, kind: 'room', room: roomName })
+      // inert: a body or a stored sender can't fake another channel event.
+      const sender = inert(m.sender)
+      await push(inert(m.body, true), kind === 'dm'
+        ? { sender, msg_id: id, kind: 'dm' }
+        : { sender, msg_id: id, kind: 'room', room: inert(roomName) })
       // Only a successful push counts: bookkeeping follows it, so a failure redelivers.
       delivered.add(id)
       known.set(id, { kind: kind === 'dm' ? 'dm' : 'room', sender: m.sender, room: roomName })
       if (needsReply(kind)) pending = addPending(pending, id, Date.now(), replyMs)
-      log(`pushed #${id} (${kind}) from ${m.sender}`)
+      log(`pushed #${id} (${kind}) from ${sender}`)
     }
     cursor = newestTs([...inbox, ...room], cursor) // whole batch handled; a throw above keeps the old cursor
   } catch (err) {
