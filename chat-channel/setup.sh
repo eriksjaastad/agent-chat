@@ -15,13 +15,15 @@ else
 fi
 
 # Look at user scope specifically: from $HOME no project-local entry can shadow it.
-registered() { (cd "$HOME" && claude mcp get board-chat 2>/dev/null); }
-if registered | grep -q '^  Scope: User' && registered | grep -q 'BOARD_CHAT'; then
-    echo "board-chat: already registered at user scope, left alone"
+entry="$(cd "$HOME" && claude mcp get board-chat 2>/dev/null || true)"
+user_scope() { grep -q '^  Scope: User' <<<"$entry"; }
+if user_scope && grep -q 'BOARD_CHAT' <<<"$entry" && grep -qxF "  Args: $server" <<<"$entry"; then
+    echo "board-chat: already registered at user scope for this checkout, left alone"
 else
-    if registered | grep -q '^  Scope: User'; then
+    if user_scope; then
+        # It lacked the BOARD_CHAT env, or it runs another checkout's server (a moved or re-cloned repo).
         claude mcp remove board-chat -s user
-        echo "board-chat: re-registering the user-scope entry (it lacked the BOARD_CHAT env)"
+        echo "board-chat: re-registering the user-scope entry (it lacked BOARD_CHAT or pointed at another checkout)"
     fi
     # BOARD_CHAT is expanded from the launching shell: only `claudechat` sets it, so plain tabs stay idle.
     claude mcp add --scope user board-chat -e 'BOARD_CHAT=${BOARD_CHAT:-}' -- node "$server"
