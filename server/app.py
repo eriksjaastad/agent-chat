@@ -82,6 +82,29 @@ ADDRESS = re.compile(rf"_?{_PART}(\+{_PART})?(@{_PART})?")
 ROOM = re.compile(rf"room:{_PART}")
 
 
+# What one stored message may hold. Every poll that matches a message loads it,
+# and the hook shows it in an agent's context, so one oversized post would cost
+# every reader. Real messages run to about 11,000 characters and their metadata
+# to under 100 bytes, two levels deep.
+BODY_MAX = 32_000  # characters
+ADDRESS_MAX = 128  # characters, for a sender or a recipient
+PRIORITY_MAX = 16  # characters
+METADATA_MAX = 4096  # bytes of compact JSON
+METADATA_DEPTH = 8  # nesting levels; {} is one
+
+
+def depth_within(value, limit: int) -> bool:
+    """True when value nests no deeper than limit; walks iteratively, so any depth is safe to check."""
+    stack = [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, (dict, list)):
+            if level > limit:
+                return False
+            stack.extend((child, level + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return True
+
+
 def may_post_as(identity: str, sender: str) -> bool:
     """A named identity posts as itself (name, name@machine, name+agent);
     the open identity also posts as any address no other identity owns."""
@@ -136,7 +159,10 @@ def health():
 
 @app.route("/send", methods=["POST"])
 def send_message():
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except RecursionError:  # governance: allow-silent SF001: JSON nested past the parser's limit is a bad request, refused just below with 400
+        data = None
     if not isinstance(data, dict) or not data:
         return jsonify({"error": "a JSON object body is required"}), 400
 
@@ -146,6 +172,10 @@ def send_message():
         return jsonify({"error": "sender and body are required"}), 400
     if not isinstance(sender, str) or not isinstance(body, str):
         return jsonify({"error": "sender and body must be strings"}), 400
+    if len(body) > BODY_MAX:
+        return jsonify({"error": f"body is longer than {BODY_MAX} characters"}), 400
+    if len(sender) > ADDRESS_MAX:
+        return jsonify({"error": f"sender is longer than {ADDRESS_MAX} characters"}), 400
     if not ADDRESS.fullmatch(sender):
         return jsonify({"error": "sender must be an address: ASCII letters, digits, '.', '_' or '-', "
                                  "with optional +agent and @machine parts"}), 400
@@ -155,6 +185,8 @@ def send_message():
     recipient = data.get("to") or data.get("recipient")
     if recipient is not None and not isinstance(recipient, str):
         return jsonify({"error": "to must be a string"}), 400
+    if recipient is not None and len(recipient) > ADDRESS_MAX:
+        return jsonify({"error": f"to is longer than {ADDRESS_MAX} characters"}), 400
     if recipient is not None and not (ADDRESS.fullmatch(recipient) or ROOM.fullmatch(recipient)):
         return jsonify({"error": "to must be an address or room:<name>, in ASCII letters, digits, '.', '_' or '-'"}), 400
     reply_to = data.get("reply_to")
@@ -168,6 +200,14 @@ def send_message():
     metadata = data.get("metadata", {})
     if not isinstance(metadata, dict):
         return jsonify({"error": "metadata must be a JSON object"}), 400
+    if not depth_within(metadata, METADATA_DEPTH):
+        return jsonify({"error": f"metadata nests deeper than {METADATA_DEPTH} levels"}), 400
+    metadata_json = json.dumps(metadata, separators=(",", ":"))
+    if len(metadata_json.encode()) > METADATA_MAX:
+        return jsonify({"error": f"metadata is larger than {METADATA_MAX} bytes"}), 400
+    priority = data.get("priority", "normal")
+    if not isinstance(priority, str) or len(priority) > PRIORITY_MAX:
+        return jsonify({"error": f"priority must be a string of at most {PRIORITY_MAX} characters"}), 400
     control = metadata.get("control")
     if control is not None and (control not in ("pause", "resume") or not str(recipient or "").startswith("room:")):
         return jsonify({"error": "metadata.control must be 'pause' or 'resume' on a room post"}), 400
@@ -191,7 +231,7 @@ def send_message():
             body=body,
             recipient=recipient,
             reply_to=reply_to,
-            priority=data.get("priority", "normal"),
+            priority=priority,
             metadata=json.dumps(metadata),
         )
 

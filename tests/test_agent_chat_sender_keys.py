@@ -154,3 +154,46 @@ def test_a_deployed_server_with_no_keys_refuses_to_start(tmp_path, monkeypatch):
 def test_malformed_hashes_refuse_to_start(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="name=sha256hex"):
         load_app(tmp_path, monkeypatch, hashes="alice=abc")
+
+
+def send(client, **fields):
+    return client.post("/send", json={"sender": "alice", "body": "hi", **fields}, headers={"X-API-Key": KEYS["alice"]})
+
+
+def nested(levels):
+    """A metadata object `levels` deep: {"a": {"a": ... {}}}."""
+    value = {}
+    for _ in range(levels - 1):
+        value = {"a": value}
+    return value
+
+
+@pytest.mark.parametrize("fields,error", [
+    ({"body": "x" * 32_001}, "body is longer than 32000"),
+    ({"sender": "alice@" + "h" * 123}, "sender is longer than 128"),
+    ({"to": "room:" + "r" * 124}, "to is longer than 128"),
+    ({"metadata": {"note": "x" * 4096}}, "metadata is larger than 4096 bytes"),
+    ({"metadata": nested(9)}, "metadata nests deeper than 8"),
+    ({"metadata": {"a": [[[[[[[[]]]]]]]]}}, "metadata nests deeper than 8"),  # lists count as levels too
+    ({"priority": "p" * 17}, "priority must be a string"),
+    ({"priority": ["urgent"]}, "priority must be a string"),
+])
+def test_an_oversized_field_is_refused_and_not_stored(client, fields, error):
+    r = send(client, **fields)
+    assert r.status_code == 400 and error in r.get_json()["error"]
+    assert client.get("/messages", headers={"X-API-Key": KEYS["carol"]}).get_json()["messages"] == []
+
+
+def test_fields_at_the_limits_are_stored_and_read_back(client):
+    r = send(client, body="x" * 32_000, sender="alice@" + "h" * 122, to="room:" + "r" * 123,
+             metadata=nested(8), priority="p" * 16)
+    assert r.status_code == 201, r.get_json()
+    rows = client.get("/messages", headers={"X-API-Key": KEYS["carol"]}).get_json()["messages"]
+    assert len(rows) == 1 and len(rows[0]["body"]) == 32_000
+
+
+def test_metadata_nested_past_any_parser_limit_gets_400_not_500(client):
+    deep = '{"a":' * 100_000 + "{}" + "}" * 100_000
+    r = client.post("/send", data='{"sender":"alice","body":"hi","metadata":' + deep + "}",
+                    content_type="application/json", headers={"X-API-Key": KEYS["alice"]})
+    assert r.status_code == 400
