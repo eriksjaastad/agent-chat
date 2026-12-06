@@ -218,6 +218,18 @@ def insert_message(conn, *, sender: str, body: str, recipient: Optional[str] = N
         return dict(row)
 
 
+def message_sender(conn, message_id: int) -> Optional[str]:
+    """The sender of message `message_id`, or None if there is no such message."""
+    sql = f"SELECT sender FROM messages WHERE id = {_p(conn)}"
+    if _is_sqlite(conn):
+        row = conn.execute(sql, (message_id,)).fetchone()
+    else:
+        cursor = conn.cursor()
+        cursor.execute(sql, (message_id,))
+        row = cursor.fetchone()
+    return row[0] if row else None
+
+
 def room_paused(conn, recipient: str) -> bool:
     """Is this room paused? Its newest control post (top-level metadata.control) says pause.
 

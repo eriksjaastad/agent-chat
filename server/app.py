@@ -29,6 +29,7 @@ except ImportError:
 
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 1 MB; a bigger request gets 413
 
 
 def _key_hashes(raw: str) -> dict[str, str]:
@@ -126,24 +127,29 @@ def health():
 
 @app.route("/send", methods=["POST"])
 def send_message():
-    data = request.get_json()
-    if not data:
-        return jsonify({"error": "JSON body required"}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({"error": "a JSON object body is required"}), 400
 
     sender = data.get("sender")
     body = data.get("body")
     if not sender or not body:
         return jsonify({"error": "sender and body are required"}), 400
-    if not may_post_as(g.identity, str(sender)):
+    if not isinstance(sender, str) or not isinstance(body, str):
+        return jsonify({"error": "sender and body must be strings"}), 400
+    if not may_post_as(g.identity, sender):
         return jsonify({"error": f"this key belongs to '{g.identity}' and cannot post as '{sender}'"}), 403
 
     recipient = data.get("to") or data.get("recipient")
+    if recipient is not None and not isinstance(recipient, str):
+        return jsonify({"error": "to must be a string"}), 400
     reply_to = data.get("reply_to")
     if reply_to is not None:
-        try:
-            reply_to = int(reply_to)
-        except (ValueError, TypeError):
-            reply_to = None
+        # bool is an int subclass; a column id is a positive 32-bit integer.
+        if isinstance(reply_to, bool) or not isinstance(reply_to, (int, str)) or not (str(reply_to).isascii() and str(reply_to).isdigit()) \
+                or not 1 <= int(reply_to) < 2**31:
+            return jsonify({"error": "reply_to must be a message id"}), 400
+        reply_to = int(reply_to)
 
     metadata = data.get("metadata", {})
     if not isinstance(metadata, dict):
@@ -158,11 +164,12 @@ def send_message():
             room = str(recipient)[5:]
             return jsonify({"error": f"room '{room}' is paused; a 'resume' control post turns it back on"}), 423
 
-        # If replying, auto-set recipient to the original sender
-        if reply_to and not recipient:
-            orig = conn.execute("SELECT sender FROM messages WHERE id = ?", (reply_to,)).fetchone() if db._is_sqlite(conn) else None
-            if orig:
-                recipient = orig["sender"]
+        # A reply goes to the message it answers; with no `to`, back to its sender.
+        if reply_to is not None:
+            original_sender = db.message_sender(conn, reply_to)
+            if original_sender is None:
+                return jsonify({"error": f"reply_to {reply_to}: no such message"}), 400
+            recipient = recipient or original_sender
 
         row = db.insert_message(
             conn,
@@ -188,13 +195,17 @@ def get_messages():
         if not before_id.isascii() or not before_id.isdigit() or int(before_id) < 1:
             return jsonify({"error": "before_id must be a positive integer"}), 400
         before_id = int(before_id)
+    limit = request.args.get("limit", "50")
+    # SQLite reads LIMIT -1 as "no limit"; refuse it rather than return everything.
+    if not limit.isascii() or not limit.isdigit() or int(limit) < 1:
+        return jsonify({"error": "limit must be a positive integer"}), 400
     with db.get_connection() as conn:
         rows = db.query_messages(
             conn,
             since=request.args.get("since"),
             sender=request.args.get("sender"),
             for_recipient=request.args.get("for"),
-            limit=request.args.get("limit", 50, type=int),
+            limit=int(limit),
             newest_first=request.args.get("order", "").lower() == "desc",
             for_machine=request.args.get("for_machine"),
             before_id=before_id,
@@ -422,4 +433,4 @@ db.init_db()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8080))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    app.run(host="127.0.0.1", port=port)

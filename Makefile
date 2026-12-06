@@ -27,7 +27,7 @@ test:  ## pytest + chat-channel node tests; offline, no secrets.
 check-config:
 	@$(foreach v,$(REQUIRED),test -n "$($(v))" || { echo "$(v) is not set: copy deploy.env.example to deploy.env and fill it in" >&2; exit 1; };)
 
-deploy: check-config  ## Build + deploy to Cloud Run, untagged (promote separately).
+deploy: check-config  ## Build + deploy to Cloud Run with no traffic, tagged "next" (promote separately).
 	$(SECRETS_RUN) sh -c '\
 	  test -n "$$AGENT_CHAT_KEY_HASHES" || { echo "AGENT_CHAT_KEY_HASHES is not set in the environment" >&2; exit 1; }; \
 	  gcloud run deploy $(SERVICE) --source . \
