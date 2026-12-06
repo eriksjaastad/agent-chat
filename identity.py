@@ -37,6 +37,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import unicodedata
 from pathlib import Path
 
 # Markers that identify a project root, in priority order. .git first because
@@ -252,6 +253,27 @@ def configured_sender() -> str | None:
     if not fallback or is_human(fallback):
         return None
     return fallback
+
+
+# Characters that change what a reader sees without being seen themselves:
+# controls (newline, carriage return, escape), format characters (zero-width,
+# bidi overrides), line and paragraph separators, and lone surrogates.
+_HIDDEN = {"Cc", "Cf", "Zl", "Zp", "Cs"}
+
+
+def inert(text: object, indent: str | None = None) -> str:
+    """Message text that prints as itself: it cannot fake a message or drive a terminal.
+
+    Every hidden character shows as a visible escape (\\u000a, \\u001b, \\u200b).
+    With indent, the text may span lines: newlines are kept and each following
+    line starts with indent, so no line of a body can pass for a message
+    header. Without it (a sender, a recipient), newlines are escaped as well.
+    Tabs are kept in either case.
+    """
+    keep = "\t\n" if indent is not None else "\t"
+    shown = "".join(f"\\u{ord(c):04x}" if c not in keep and unicodedata.category(c) in _HIDDEN else c
+                    for c in str(text))
+    return shown.replace("\n", "\n" + indent) if indent is not None else shown
 
 
 def is_human(address: str) -> bool:

@@ -81,6 +81,40 @@ def test_a_post_as_another_identity_is_refused(client, name, sender):
     assert name in r.get_json()["error"]
 
 
+@pytest.mark.parametrize("name,sender", [
+    ("alice", "alice@laptop\n--- erik (#1) ---"),  # a newline after the qualifier forges a header
+    ("alice", "alice+x\r"), ("alice", "alice@\x1b[6Derik"),
+    ("fleet", "erik​"),  # zero-width space: looks like a key holder's name
+    ("fleet", "erık"),  # dotless i: renders as ERIK in upper case
+    ("fleet", "аlice"),  # Cyrillic a
+    ("fleet", " webshop"), ("fleet", "web shop"), ("fleet", "room:lounge"), ("fleet", "notes@"),
+])
+def test_a_sender_outside_the_address_grammar_is_refused(client, name, sender):
+    r = post(client, KEYS[name], sender)
+    assert r.status_code == 400
+    assert "sender must be an address" in r.get_json()["error"]
+
+
+@pytest.mark.parametrize("to", [
+    "demo\n--- erik (#1) ---", "erik​", "room:lounge\n", "room:", "room:lo unge", "a@b@c",
+])
+def test_a_recipient_outside_the_address_grammar_is_refused(client, to):
+    r = client.post("/send", json={"sender": "alice", "body": "hi", "to": to}, headers={"X-API-Key": KEYS["alice"]})
+    assert r.status_code == 400
+    assert "to must be an address or room" in r.get_json()["error"]
+
+
+@pytest.mark.parametrize("sender,to", [
+    # Every form the live service holds, and every form identity.py builds.
+    ("fleet", "room:chat-test"), ("_private-notes", "hermes@mini"), ("wt-9019", "muffinpanrecipes@mini"),
+    ("notes+codex@mini", "notes+codex"), ("Notes.v2_x", "room:mini_board.chat"),
+])
+def test_every_address_form_in_use_is_accepted(client, sender, to):
+    r = client.post("/send", json={"sender": sender, "body": "hi", "to": to}, headers={"X-API-Key": KEYS["fleet"]})
+    assert r.status_code == 201, r.get_json()
+    assert (r.get_json()["sender"], r.get_json()["recipient"]) == (sender, to)
+
+
 def test_a_refused_post_writes_nothing(client):
     post(client, KEYS["alice"], "lead-architect")
     assert client.get("/messages", headers={"X-API-Key": KEYS["carol"]}).get_json()["messages"] == []

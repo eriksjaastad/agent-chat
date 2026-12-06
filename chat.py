@@ -166,9 +166,12 @@ def main(argv=None) -> int:
             if args.json:
                 print(json.dumps({"messages": rows}))
             else:
+                # inert: a body or sender can't fake another message line or
+                # send the terminal escape sequences; continuation lines indent.
                 for m in rows:
-                    to = f" -> {m['recipient']}" if m.get("recipient") else ""
-                    print(f"#{m.get('id')} {m.get('ts')} {m.get('sender')}{to}: {m.get('body', '')}")
+                    to = f" -> {identity.inert(m['recipient'])}" if m.get("recipient") else ""
+                    print(f"#{identity.inert(m.get('id'))} {identity.inert(m.get('ts'))} "
+                          f"{identity.inert(m.get('sender'))}{to}: {identity.inert(m.get('body', ''), '    ')}")
         else:
             if not args.text.strip():
                 raise ChatError("nothing to send")

@@ -46,6 +46,7 @@ THROTTLE_SECONDS = 30
 NEW_ADDRESS_MARGIN = timedelta(seconds=60)
 TIMEOUT_SECONDS = 10
 PREFIX = {"urgent": "[URGENT] ", "high": "[HIGH] "}
+BODY_INDENT = "    "
 
 
 def drop(reason, detail=""):
@@ -162,15 +163,20 @@ def is_user_prompt_submit(raw):
 
 
 def render(messages):
-    """The context block Claude sees for these messages."""
+    """The context block Claude sees for these messages.
+
+    Every value from the server goes through identity.inert, and each body line
+    is indented, so a message can't fake a header or a message of its own.
+    """
     lines = [f"=== AGENT CHAT: {len(messages)} new message(s) ==="]
     for m in messages:
-        header = PREFIX.get(m.get("priority"), "") + str(m.get("sender"))
+        header = PREFIX.get(m.get("priority"), "") + identity.inert(m.get("sender"))
         if m.get("recipient"):
-            header += f" @{m['recipient']}"
+            header += f" @{identity.inert(m['recipient'])}"
         if m.get("reply_to"):
-            header += f" (reply to #{m['reply_to']})"
-        lines += ["", f"--- {header} (#{m.get('id')}, {m.get('ts')}) ---", str(m.get("body"))]
+            header += f" (reply to #{identity.inert(m['reply_to'])})"
+        header += f" (#{identity.inert(m.get('id'))}, {identity.inert(m.get('ts'))})"
+        lines += ["", f"--- {header} ---", BODY_INDENT + identity.inert(m.get("body"), BODY_INDENT)]
     return "\n".join(lines) + "\n"
 
 
