@@ -148,12 +148,13 @@ def test_missing_config_never_posts(project, server, missing):
     assert r.returncode == 1 and "not configured" in r.stderr
 
 
-def via_doppler(project, server, fake_doppler, *args, cwd=None, sender="", scope="agent-chat"):
+def via_doppler(project, server, fake_doppler, *args, cwd=None, sender="", scope="agent-chat", **extra):
     """chat.py with no key in the environment and a Doppler config holding k-fleet."""
     bindir, log = fake_doppler
     return cli(project, server, *args, key="", cwd=cwd, extra={
         "PATH": f"{bindir}:/usr/bin:/bin", "FAKE_LOG": str(log), "FAKE_PROJECT": scope,
-        "FAKE_URL": server, "FAKE_KEY": "k-fleet", "FAKE_SENDER": sender})
+        "FAKE_URL": server, "FAKE_KEY": "k-fleet", "FAKE_SENDER": sender,
+        "AGENT_CHAT_DOPPLER_CACHE": str(project.parent / "home" / "doppler-fallback"), **extra})
 
 
 def test_doppler_supplies_a_missing_key_and_its_cache_spares_the_network(project, server, fake_doppler):
@@ -167,13 +168,32 @@ def test_doppler_supplies_a_missing_key_and_its_cache_spares_the_network(project
     assert "Reading secrets" not in second.stderr
 
 
-def test_a_stale_cache_is_fetched_afresh(project, server, fake_doppler):
-    cache = project.parent / "home" / ".agent-chat" / "doppler-fallback"
-    cache.parent.mkdir()
+def test_a_stale_cache_is_fetched_afresh_and_offline_only_once(project, server, fake_doppler):
+    cache = project.parent / "home" / "doppler-fallback"
     cache.touch()
     os.utime(cache, (time.time() - 7200, time.time() - 7200))
-    assert via_doppler(project, server, fake_doppler, "whoami").returncode == 0
-    assert "--fallback-only" not in fake_doppler[1].read_text()
+    # Offline: Doppler serves the old file without rewriting it.
+    assert via_doppler(project, server, fake_doppler, "whoami", FAKE_OFFLINE="1").returncode == 0
+    assert via_doppler(project, server, fake_doppler, "whoami", FAKE_OFFLINE="1").returncode == 0
+    fetch, then = fake_doppler[1].read_text().splitlines()
+    assert "--fallback-only" not in fetch and "--timeout 3s" in fetch
+    assert "--fallback-only" in then  # the next prompt doesn't try the network again
+
+
+def test_a_doppler_failure_is_reported(project, server, fake_doppler):
+    r = via_doppler(project, server, fake_doppler, "whoami", FAKE_FAIL="1")
+    assert r.returncode != 0 and "Invalid Auth token" in r.stderr
+
+
+def test_a_missing_helper_is_reported(project, server, tmp_path):
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    for name in ("chat.py", "identity.py"):
+        shutil.copy(ROOT / name, lone / name)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(project.parent / "home"), "PROJECTS_ROOT": str(project)}
+    r = subprocess.run([sys.executable, str(lone / "chat.py"), "whoami"], cwd=project / "webshop", env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and "cannot run" in r.stderr and "Traceback" not in r.stderr
 
 
 def test_no_doppler_config_reports_what_is_missing(project, server, fake_doppler):
@@ -192,6 +212,11 @@ def test_a_key_in_the_environment_never_calls_doppler(project, server, fake_dopp
 def test_an_explicit_sender_wins_over_the_project(project, server):
     r = cli(project, server, "whoami", key="k-alice", extra={"AGENT_CHAT_SENDER": "alice"})
     assert r.stdout.strip() == "alice"
+
+
+def test_a_callers_sender_wins_over_dopplers(project, server, fake_doppler):
+    r = via_doppler(project, server, fake_doppler, "whoami", sender="lead", AGENT_CHAT_SENDER="alice")
+    assert r.stdout.strip() == "alice", r.stderr
 
 
 def test_dopplers_sender_does_not_override_the_project(project, server, fake_doppler):

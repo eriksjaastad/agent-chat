@@ -51,7 +51,10 @@ def load_config() -> dict[str, str]:
     if not config["AGENT_CHAT_API_KEY"] and not os.environ.get("AGENT_CHAT_VIA_CONFIG"):
         # Once only: with-config.sh sets AGENT_CHAT_VIA_CONFIG, found config or not.
         helper = Path(__file__).resolve().parent / "scripts" / "with-config.sh"
-        os.execv(helper, [str(helper), sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+        try:
+            os.execv(helper, [str(helper), sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+        except OSError as exc:
+            raise ChatError(f"Agent Chat has no key in the environment and cannot run {helper}: {exc}") from exc
     # Through with-config.sh, AGENT_CHAT_SENDER may be Doppler's: a fallback, not the caller's choice.
     config["sender_from_env"] = os.environ.get("AGENT_CHAT_EXPLICIT_SENDER", config["AGENT_CHAT_SENDER"]).strip()
     if not config["AGENT_CHAT_URL"] or not config["AGENT_CHAT_API_KEY"]:

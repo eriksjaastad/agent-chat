@@ -421,3 +421,15 @@ class TestShippedWrapper:
         assert out["hookEventName"] == event and "via the wrapper" in out["additionalContext"]
         assert seen[0][1] == "secret-k" and "for=demo" in seen[0][0]
         assert "--scope" in log.read_text()  # the key came through Doppler
+
+    def test_a_doppler_failure_goes_to_the_drop_log_and_never_blocks(self, served, fake_doppler):
+        home, seen, url = served
+        bindir, log = fake_doppler
+        env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(home), "PROJECTS_ROOT": str(home / "projects"),
+               "CLAUDE_PROJECT_DIR": str(home / "projects" / "demo"), "FAKE_LOG": str(log),
+               "FAKE_PROJECT": "agent-chat", "FAKE_FAIL": "1"}
+        result = subprocess.run(["bash", str(HOOKS / "check_chat.sh")], input=UPS, env=env,
+                                capture_output=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+        dropped = (home / ".claude" / "agent-chat-drops.log").read_text()
+        assert "config_failed:1" in dropped and "Invalid Auth token" in dropped and not seen
