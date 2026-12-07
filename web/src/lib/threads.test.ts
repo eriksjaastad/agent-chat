@@ -23,9 +23,20 @@ describe('threads', () => {
   it('collects a thread in order', () => {
     expect(thread(1, chain).map((m) => m.id)).toEqual([1, 2, 3])
   })
-  it('leaves out a reply posted to another conversation', () => {
+  it('leaves out a reply posted to another conversation, and does not count it', () => {
     const stray = msg(9, 'carl', 'room:elsewhere', '2026-12-07T10:09:00Z', 1)
     expect(thread(1, [...chain, stray]).map((m) => m.id)).toEqual([1, 2, 3])
+    expect(replyCounts([...chain, stray]).get(1)).toBe(2)
+  })
+  it('keeps both directions of a direct-message thread', () => {
+    const dm = [
+      msg(20, 'webshop', 'alice', '2026-12-07T11:00:00Z'),
+      msg(21, 'alice', 'webshop', '2026-12-07T11:01:00Z', 20),
+      msg(22, 'webshop', 'alice', '2026-12-07T11:02:00Z', 21),
+      msg(23, 'carl', 'alice', '2026-12-07T11:03:00Z', 20), // another DM naming the same root
+    ]
+    expect(thread(20, dm).map((m) => m.id)).toEqual([20, 21, 22])
+    expect(replyCounts(dm).get(20)).toBe(2)
   })
 })
 

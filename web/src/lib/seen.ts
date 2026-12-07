@@ -16,6 +16,7 @@ export function loadSeen(identity: string): Seen {
 /** Save read marks, keeping the later mark where another tab has read further. */
 export function saveSeen(identity: string, seen: Seen): void {
   const merged = { ...loadSeen(identity) }
+  // Marks are server timestamps in one ISO format, so string order is time order.
   for (const [k, ts] of Object.entries(seen)) if (!merged[k] || ts > merged[k]) merged[k] = ts
   localStorage.setItem(seenKey(identity), JSON.stringify(merged))
 }

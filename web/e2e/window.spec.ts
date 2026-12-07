@@ -164,3 +164,17 @@ test('the root address opens the window, and an old #key= link still signs in', 
   expect(new URL(page.url()).pathname).toBe('/app/')
   expect(page.url()).not.toContain('k-alice')
 })
+
+test('a reply in a direct-message thread shows in the panel', async ({ page, request }) => {
+  const root = await (await post(request, 'k-webshop', { sender: 'webshop', recipient: 'alice', body: 'Can you sign off the DM plan?' })).json()
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'alice', body: 'details inside', reply_to: root.id })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'webshop' }).click()
+  await page.getByRole('log', { name: 'Messages in webshop' }).getByRole('button', { name: '1 reply' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  const box = panel.getByRole('textbox', { name: 'Reply in thread' })
+  await box.fill('Signed off')
+  await box.press('Enter')
+  await expect(panel.locator('p', { hasText: 'Signed off' })).toBeVisible()
+  await expect(page.getByRole('log', { name: 'Messages in webshop' }).getByRole('button', { name: '2 replies' })).toBeVisible()
+})
