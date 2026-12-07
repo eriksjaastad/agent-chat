@@ -168,6 +168,23 @@ def test_doppler_supplies_a_missing_key_and_its_cache_spares_the_network(project
     assert "Reading secrets" not in second.stderr
 
 
+def test_only_the_client_values_come_from_doppler(project, server, fake_doppler):
+    bindir, log = fake_doppler
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(project.parent / "home"), "FAKE_LOG": str(log),
+           "FAKE_PROJECT": "agent-chat", "FAKE_URL": server, "FAKE_KEY": "k-fleet",
+           "AGENT_CHAT_DOPPLER_CACHE": str(project.parent / "home" / "doppler-fallback")}
+    r = subprocess.run(["bash", str(ROOT / "scripts" / "with-config.sh"), "env"], env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert "AGENT_CHAT_API_KEY=k-fleet" in r.stdout and "AGENT_CHAT_DATABASE_URL" not in r.stdout
+    assert r.stderr == ""  # Doppler's notice about the absent optional sender is filtered out
+
+
+def test_a_doppler_token_in_the_environment_counts_as_set_up(project, server, fake_doppler):
+    # `doppler configure get` ignores DOPPLER_TOKEN/DOPPLER_PROJECT, which a server's service token uses.
+    r = via_doppler(project, server, fake_doppler, "whoami", scope="", DOPPLER_TOKEN="dp.st.x")
+    assert (r.returncode, r.stdout.strip()) == (0, "webshop"), r.stderr
+
+
 def test_a_stale_cache_is_fetched_afresh_and_offline_only_once(project, server, fake_doppler):
     cache = project.parent / "home" / "doppler-fallback"
     cache.touch()
