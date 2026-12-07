@@ -22,11 +22,16 @@ args=(run --no-check-version --scope "$repo" --fallback "$cache" --no-exit-on-mi
 for name in AGENT_CHAT_URL AGENT_CHAT_API_KEY AGENT_CHAT_SENDER AGENT_CHAT_ROOT_ADDRESS; do
   args+=(--only-secrets "$name")
 done
+# A service token (DOPPLER_TOKEN) names its own config. Otherwise this checkout's
+# `doppler setup` decides: a session started under `doppler run` for another
+# project inherits its DOPPLER_PROJECT and DOPPLER_CONFIG, which must not redirect
+# the lookup (and can't decrypt a cache written under this checkout's config).
+[[ -z "${DOPPLER_TOKEN:-}" ]] && args+=(--no-read-env)
 if [[ -f "$cache" && -z "$(find "$cache" -mmin +60)" ]]; then
   args+=(--fallback-only)  # fresh: no network
-elif [[ -z "${DOPPLER_TOKEN:-}${DOPPLER_PROJECT:-}" \
+elif [[ -z "${DOPPLER_TOKEN:-}" \
         && -z "$(doppler configure get project --plain --no-check-version --scope "$repo" 2>/dev/null)" ]]; then
-  exec "$@"  # no cache, and no Doppler config for this checkout (`doppler setup`) or in the environment
+  exec "$@"  # no cache, no service token, and no `doppler setup` for this checkout
 else
   # Bounded, and the clock restarts first: offline, Doppler serves the old file
   # without rewriting it, and every prompt would otherwise try the network again.

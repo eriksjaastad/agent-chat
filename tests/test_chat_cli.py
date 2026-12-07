@@ -183,6 +183,20 @@ def test_a_doppler_token_in_the_environment_counts_as_set_up(project, server, fa
     # `doppler configure get` ignores DOPPLER_TOKEN/DOPPLER_PROJECT, which a server's service token uses.
     r = via_doppler(project, server, fake_doppler, "whoami", scope="", DOPPLER_TOKEN="dp.st.x")
     assert (r.returncode, r.stdout.strip()) == (0, "webshop"), r.stderr
+    assert "--no-read-env" not in fake_doppler[1].read_text()  # the token is read from the environment
+
+
+def test_a_doppler_config_inherited_from_another_project_is_ignored(project, server, fake_doppler):
+    # A session started under `doppler run` for another project carries its DOPPLER_PROJECT/CONFIG.
+    assert via_doppler(project, server, fake_doppler, "whoami").returncode == 0  # writes the cache
+    r = via_doppler(project, server, fake_doppler, "whoami", DOPPLER_PROJECT="shared", DOPPLER_CONFIG="prd")
+    assert (r.returncode, r.stdout.strip()) == (0, "webshop"), r.stderr
+    assert all("--no-read-env" in run for run in fake_doppler[1].read_text().splitlines())
+
+
+def test_an_inherited_doppler_project_alone_is_not_a_setup(project, server, fake_doppler):
+    r = via_doppler(project, server, fake_doppler, "whoami", scope="", DOPPLER_PROJECT="shared", DOPPLER_CONFIG="prd")
+    assert r.returncode == 1 and "not configured" in r.stderr and fake_doppler[1].read_text() == ""
 
 
 def test_a_stale_cache_is_fetched_afresh_and_offline_only_once(project, server, fake_doppler):
