@@ -1,0 +1,112 @@
+/* Every design token of the chat window lives in this file: change the look here. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+
+@theme inline {
+    --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+    --font-heading: var(--font-sans);
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --color-rail: var(--rail);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-avatar-foreground: var(--avatar-foreground);
+    --color-urgent: var(--urgent);
+    --color-high: var(--high);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.5);
+    --radius-md: var(--radius);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.5);
+    --radius-2xl: calc(var(--radius) * 2);
+    --radius-3xl: calc(var(--radius) * 2.5);
+    --radius-4xl: calc(var(--radius) * 3);
+}
+
+/* Dark first, graphite with one teal accent. */
+:root {
+    color-scheme: dark;
+    --radius: 4px;
+    --rail: #16181d;
+    --sidebar: #1c1f26;
+    --background: #22262e;
+    --foreground: #e3e5e8;
+    --muted-foreground: #8b919c;
+    --muted: #2a2f38;
+    --card: #1c1f26;
+    --card-foreground: #e3e5e8;
+    --popover: #16181d;
+    --popover-foreground: #e3e5e8;
+    --primary: #2bb3a3;
+    --primary-foreground: #0b1714;
+    --secondary: #2a2f38;
+    --secondary-foreground: #e3e5e8;
+    --accent: #2a2f38;
+    --accent-foreground: #e3e5e8;
+    --destructive: #e5484d;
+    --urgent: #e5484d;
+    --high: #f0a03c;
+    --border: #2e333d;
+    --input: #2e333d;
+    --ring: #2bb3a3;
+    --sidebar-foreground: #b5bac1;
+    --sidebar-accent: #353b47;
+    --sidebar-accent-foreground: #f2f3f5;
+    --sidebar-border: #16181d;
+    --sidebar-ring: #2bb3a3;
+    --sidebar-primary: #2bb3a3;
+    --sidebar-primary-foreground: #0b1714;
+    /* Avatar backgrounds: each address hashes to one (lib/avatar.ts). */
+    --avatar-foreground: #ffffff;
+    --avatar-0: #3a7d6e;
+    --avatar-1: #4a6fa5;
+    --avatar-2: #8a5a9e;
+    --avatar-3: #a5604a;
+    --avatar-4: #7d7a3a;
+    --avatar-5: #3a6e7d;
+    --avatar-6: #9e5a74;
+    --avatar-7: #5a7d3a;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    font-size: 14px;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}

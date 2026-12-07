@@ -1,13 +1,18 @@
-.PHONY: deploy status test check-config
+.PHONY: deploy status test check-config web
 
 # Deploy settings live in deploy.env (gitignored); copy deploy.env.example.
 -include deploy.env
 
 REQUIRED := GCP_PROJECT GCP_REGION SERVICE
 
-test:  ## pytest + chat-channel node tests; offline, no secrets.
+test:  ## pytest, chat-channel node tests, the chat window's unit and browser tests; no secrets.
 	uv run pytest -q
 	cd chat-channel && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && node --test *.test.mjs
+	cd web && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm test
+	cd web && npx playwright install chromium-headless-shell >/dev/null && npm run e2e >/dev/null
+
+web:  ## build the chat window into server/static/app (served at /app/)
+	cd web && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm run build
 
 # Deploying to Google Cloud Run is one option; anything that runs a container
 # with the env vars in README.md works. `make deploy` builds from source and

@@ -37,3 +37,7 @@ LICENSE
 SECURITY.md
 CLAUDE.local.md
 chat.py
+
+# The chat window is built inside the image (Dockerfile web stage); never ship a local build or node_modules.
+web/node_modules/
+server/static/app/

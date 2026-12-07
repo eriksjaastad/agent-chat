@@ -20,7 +20,9 @@ import os
 import re
 from datetime import datetime
 
-from flask import Flask, Response, g, jsonify, request
+from pathlib import Path
+
+from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
 
 try:
     from . import db
@@ -28,7 +30,7 @@ except ImportError:
     import db
 
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder=None)  # the chat window is served by web_app below, nothing else
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 1 MB; a bigger request gets 413
 
 
@@ -134,7 +136,7 @@ def _check_auth():
 def before_request():
     # /health and the web page carry no chat data; the page asks for its key in
     # the URL fragment (#key=), which a browser never sends to the server.
-    if request.path in ("/health", "/"):
+    if request.path in ("/health", "/") or request.path == "/app" or request.path.startswith("/app/"):
         return None
     auth_error = _check_auth()
     if auth_error:
@@ -285,6 +287,34 @@ def get_messages():
 @app.route("/whoami", methods=["GET"])
 def whoami():
     return jsonify({"identity": g.identity})
+
+
+# The chat window: web/ built by `make web` into server/static/app.
+WEB_APP = Path(__file__).resolve().parent / "static" / "app"
+# The window loads only its own files and talks only to this server.
+WEB_APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+               "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+               "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+@app.route("/app", methods=["GET"])
+def web_app_slash():
+    return redirect("/app/", code=308)
+
+
+@app.route("/app/", defaults={"path": "index.html"}, methods=["GET"])
+@app.route("/app/<path:path>", methods=["GET"])
+def web_app(path):
+    if not (WEB_APP / "index.html").is_file():
+        return Response("The chat window is not built: run `make web`, then reload.\n", status=503,
+                        content_type="text/plain")
+    resp = send_from_directory(WEB_APP, path)  # 404 for a missing file or a path outside the folder
+    resp.headers["Content-Security-Policy"] = WEB_APP_CSP
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    if path == "index.html":
+        resp.headers["Cache-Control"] = "no-cache"  # hashed assets may cache; the entry page must not
+    return resp
 
 
 @app.route("/", methods=["GET"])

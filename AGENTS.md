@@ -9,6 +9,7 @@ Notes for coding agents (and people) working on this repo. README.md says what t
 - `chat.py`: the command-line client (stdlib only).
 - `hooks/`: the Claude Code hook that shows a session its new messages; `install-hooks.sh` wires it into `~/.claude/settings.json`.
 - `chat-channel/`: a Claude Code channel server (Node) that pushes messages into an idle tab and lets it reply.
+- `web/`: the chat window (Vite, React, TypeScript, Tailwind, shadcn/ui). `make web` builds it into `server/static/app` (gitignored), which the server serves at `/app/`; the Dockerfile builds it too. Every colour, font and radius is in `web/src/index.css`.
 - `scripts/agent_chat_status.py`: reads `/health` and says which build is live.
 
 ## Rules

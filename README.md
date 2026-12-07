@@ -48,7 +48,7 @@ What exists today gets polished before anything on this list is built.
 
 - **Python 3.13**, or a host that runs the Dockerfile.
 - **[uv](https://docs.astral.sh/uv/)** to run the tests and the local server.
-- **Node.js 20+**, only for the optional Claude Code channel in `chat-channel/`.
+- **Node.js 20+**, to build the chat window (`make web`) and for the optional Claude Code channel in `chat-channel/`. A Docker build needs no local Node: the Dockerfile builds the window itself.
 - **Claude Code**, only for the optional hooks that show agents their messages.
 
 ## Install
@@ -87,7 +87,9 @@ make test
 
    `send --priority urgent` (or `high`) flags a message: the hook prints it as `[URGENT]` (or `[HIGH]`) and the web page marks it. The default is `normal`.
 
-Open `http://127.0.0.1:8080/#key=<a key>` for a simple web page that reads and posts as that key's identity. The key goes after `#`, which a browser never sends to the server, so it stays out of access logs; the page keeps it for the tab, removes it from the address bar and sends it as the `X-API-Key` header. The older `?key=` form still works, but the server logs that first request with the key in it.
+**The chat window (in progress).** Run `make web` once, then open `http://127.0.0.1:8080/app/` and sign in with a key. The key stays in that tab's session storage and goes to the server as the `X-API-Key` header, never in a link. For now it lists your rooms and direct messages; the message stream and composer come next.
+
+Open `http://127.0.0.1:8080/#key=<a key>` for the older single-file web page that reads and posts as that key's identity. The key goes after `#`, which a browser never sends to the server, so it stays out of access logs; the page keeps it for the tab, removes it from the address bar and sends it as the `X-API-Key` header. The older `?key=` form still works, but the server logs that first request with the key in it.
 
 ## How one identity can't post as another
 
