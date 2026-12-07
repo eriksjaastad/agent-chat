@@ -40,5 +40,33 @@ test('a server outage shows a toast instead of failing silently', async ({ page 
   await page.goto('/app/#key=k-alice')
   await expect(page.getByRole('navigation', { name: 'Conversations' })).toBeVisible()
   await page.route('**/messages*', (route) => route.fulfill({ status: 500, body: '{"error":"database down"}' }))
-  await expect(page.getByText("Can't reach the chat server: database down. Retrying.")).toBeVisible({ timeout: 10_000 })
+  const outage = page.getByText("Can't reach the chat server: database down. Retrying.")
+  await expect(outage).toBeVisible({ timeout: 10_000 })
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(outage).toHaveCount(0) // signing out clears it
+})
+
+test('the stream shows a conversation, flags priority, shows hidden characters, and takes new messages live', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:stream', body: 'first\nsecond line' })
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:stream', body: 'disk full', priority: 'urgent' })
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:stream', body: 'spoof ‮ here' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'stream' }).click()
+  const log = page.getByRole('log', { name: 'Messages in #stream' })
+  await expect(log.getByText('second line')).toBeVisible()
+  await expect(log.getByText('Urgent', { exact: true })).toBeVisible()
+  await expect(log.getByText('spoof \\u202e here')).toBeVisible()
+
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:stream', body: 'arrived by polling' })
+  await expect(log.getByText('arrived by polling')).toBeVisible({ timeout: 10_000 })
+})
+
+test('a DM shows both directions and only its two parties', async ({ page, request }) => {
+  await post(request, 'k-alice', { sender: 'alice', recipient: 'webshop', body: 'on it' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'webshop' }).click()
+  const log = page.getByRole('log', { name: 'Messages in webshop' })
+  await expect(log.getByText('review please')).toBeVisible()
+  await expect(log.getByText('on it')).toBeVisible()
+  await expect(log.getByText('green')).toHaveCount(0) // a room post, not part of this DM
 })
