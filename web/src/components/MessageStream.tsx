@@ -71,10 +71,10 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
         </div>
       )}
       {onOpenThread && (
-        // Every message can start a thread; shown on hover, and on focus for the keyboard.
+        // Every message can start a thread: shown on hover, on keyboard focus, and always on a touch screen.
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Reply in thread" title="Reply in thread"
                 onClick={() => onOpenThread(m.id)}
-                className="absolute top-0 right-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+                className="absolute top-0 right-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
           <Reply />
         </Button>
       )}
