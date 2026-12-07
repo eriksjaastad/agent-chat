@@ -178,3 +178,41 @@ test('a reply in a direct-message thread shows in the panel', async ({ page, req
   await expect(panel.locator('p', { hasText: 'Signed off' })).toBeVisible()
   await expect(page.getByRole('log', { name: 'Messages in webshop' }).getByRole('button', { name: '2 replies' })).toBeVisible()
 })
+
+test('a reload keeps the conversation you had open', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'alice', body: 'keep me open' })
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:newer', body: 'a newer room' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'webshop' }).click()
+  await expect(page.getByRole('log', { name: 'Messages in webshop' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('log', { name: 'Messages in webshop' })).toBeVisible()
+})
+
+test('a long message is clamped until you ask for the rest', async ({ page, request }) => {
+  const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1} of a long paste`).join('\n')
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:paste', body: long })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'paste' }).click()
+  const log = page.getByRole('log', { name: 'Messages in #paste' })
+  const body = log.locator('p', { hasText: 'line 1 of a long paste' })
+  const clamped = (await body.boundingBox())!.height
+  await log.getByRole('button', { name: 'Show more' }).click()
+  expect((await body.boundingBox())!.height).toBeGreaterThan(clamped * 3)
+  await expect(log.getByRole('button', { name: 'Show less' })).toBeVisible()
+})
+
+test('at 800px the stream keeps its width: no rail, and the thread opens over it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 800, height: 700 })
+  const root = await (await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:narrow', body: 'narrow root' })).json()
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:narrow', body: 'narrow reply', reply_to: root.id })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'narrow' }).click()
+  await expect(page.getByRole('complementary', { name: 'Workspace' })).toBeHidden()
+  const log = page.getByRole('log', { name: 'Messages in #narrow' })
+  const before = (await log.boundingBox())!.width
+  expect(before).toBeGreaterThan(500)
+  await log.getByRole('button', { name: '1 reply' }).click()
+  await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible()
+  expect((await log.boundingBox())!.width).toBe(before) // the panel overlays; the stream isn't squeezed
+})
