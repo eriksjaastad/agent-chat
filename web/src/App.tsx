@@ -5,10 +5,13 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Login } from '@/components/Login'
 import { MessageStream } from '@/components/MessageStream'
+import { ThreadPanel } from '@/components/ThreadPanel'
 import { Sidebar } from '@/components/Sidebar'
 import { ApiError, forgetKey, recentMessages, storedKey, storeKey, whoami, type Message } from '@/lib/api'
 import { conversations, convKey } from '@/lib/conversations'
-import { messagesIn } from '@/lib/stream'
+import { firstSeen, loadSeen, saveSeen } from '@/lib/seen'
+import { messagesIn, visible } from '@/lib/stream'
+import { replyCounts, roots, thread, unread, type Seen } from '@/lib/threads'
 
 const POLL_MS = 5000
 const POLL_TOAST = 'poll'
@@ -52,6 +55,9 @@ export default function App() {
 function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  const [threadRoot, setThreadRoot] = useState<number | null>(null)
+  const [seen, setSeen] = useState<Seen>(() => loadSeen(session.identity))
+  const [since] = useState(() => firstSeen(session.identity))
 
   useEffect(() => {
     let live = true
@@ -60,6 +66,12 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
       .then((rows) => {
         if (!live) return
         setMessages(rows)
+        // Until you pick one, the conversation with the newest message opens, and stays open.
+        setSelected((cur) => {
+          if (cur !== null) return cur
+          const first = conversations(rows, session.identity)[0]
+          return first ? convKey(first) : null
+        })
         toast.dismiss(POLL_TOAST)
       })
       .catch((err) => {
@@ -74,14 +86,31 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
     load()
     const timer = setInterval(load, POLL_MS)
     return () => { live = false; clearInterval(timer) }
-  }, [session.key, onSignOut])
+  }, [session.key, session.identity, onSignOut])
 
   const convs = useMemo(() => conversations(messages, session.identity), [messages, session.identity])
-  // Until you pick one, the conversation with the newest message is open.
-  const current = selected === null ? (convs[0] ?? null) : (convs.find((c) => convKey(c) === selected) ?? null)
+  const current = convs.find((c) => convKey(c) === selected) ?? null
   const shown = useMemo(() => (current ? messagesIn(current, messages, session.identity) : []),
     [current, messages, session.identity])
-  const title = current ? (current.kind === 'room' ? `#${current.name}` : current.name) : ''
+  const name = current ? visible(current.name) : ''
+  const title = current ? (current.kind === 'room' ? `#${name}` : name) : ''
+  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+  const counts = useMemo(() => replyCounts(messages), [messages])
+  const rootOf = useMemo(() => roots(messages), [messages])
+  const openThread = useCallback((id: number) => setThreadRoot(rootOf.get(id) ?? id), [rootOf])
+  const threadMessages = useMemo(() => (threadRoot === null ? [] : thread(threadRoot, messages)), [threadRoot, messages])
+
+  // The open conversation counts as read up to its newest message.
+  const marks = useMemo(() => (current ? { ...seen, [convKey(current)]: current.lastTs } : seen), [seen, current])
+  useEffect(() => saveSeen(session.identity, marks), [session.identity, marks])
+  const unreadCounts = useMemo(() => unread(convs, messages, session.identity, marks, since),
+    [convs, messages, session.identity, marks, since])
+
+  const select = (key: string) => {
+    setSeen(marks)
+    setSelected(key)
+    setThreadRoot(null)
+  }
 
   return (
     <div className="flex h-svh overflow-hidden">
@@ -91,20 +120,23 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
         </div>
       </aside>
       <Sidebar identity={session.identity} conversations={convs} selected={current && convKey(current)}
-               onSelect={setSelected} onSignOut={onSignOut} />
+               unread={unreadCounts} onSelect={select} onSignOut={onSignOut} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-rail px-4 shadow-sm">
           {current && (current.kind === 'room'
             ? <Hash className="size-5 text-muted-foreground" />
             : <AtSign className="size-5 text-muted-foreground" />)}
-          <h1 className="truncate font-semibold">{current ? current.name : 'No conversation open'}</h1>
+          <h1 className="truncate font-semibold">{current ? name : 'No conversation open'}</h1>
         </header>
         {current
-          ? <MessageStream key={convKey(current)} messages={shown} title={title} />
+          ? <MessageStream key={convKey(current)} messages={shown} title={title} byId={byId}
+                           replyCounts={counts} onOpenThread={openThread} />
           : <p className="grid flex-1 place-items-center p-8 text-center text-muted-foreground">
               No rooms or direct messages yet. They show up here once someone posts.
             </p>}
       </main>
+      {threadMessages.length > 0 &&
+        <ThreadPanel messages={threadMessages} byId={byId} onClose={() => setThreadRoot(null)} />}
     </div>
   )
 }

@@ -50,6 +50,9 @@ describe('visible', () => {
   it('shows controls and bidi overrides as escapes, keeps newlines, tabs and emoji joiners', () => {
     expect(visible('a‮b​c\x1b[2J')).toBe('a\\u202eb\\u200bc\\u001b[2J')
     expect(visible('line\n\tnext')).toBe('line\n\tnext')
+    const c = String.fromCodePoint
+    expect(visible(`a${c(0x061c)}b${c(0x2028)}c${c(0xe0041)}d`)).toBe('a\\u061cb\\u2028c\\ue0041d')
+    expect(visible('one\r\ntwo\rthree')).toBe('one\ntwo\nthree')
     expect(visible('👩‍💻')).toBe('👩‍💻')
   })
 })

@@ -39,12 +39,16 @@ export function when(ts: string, now = new Date()): string {
   return `${date.format(d)}, ${time.format(d)}`
 }
 
-export const shortTime = (ts: string) => time.format(new Date(ts))
+// The hover time beside a grouped message: 24-hour so it fits the avatar-wide gutter.
+const compact = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+export const shortTime = (ts: string) => compact.format(new Date(ts))
 
-// Characters that can hide or reorder text: controls and bidi overrides. Line breaks and tabs stay;
+// Characters that can hide or reorder text: controls, bidi marks and overrides, invisible separators,
+// line/paragraph separators and tag characters. Newlines and tabs stay (CR is folded into them);
 // the zero-width joiner stays because emoji sequences need it.
-const HIDDEN = /[\p{Cc}​‌‎‏‪-‮⁠-⁤⁦-⁩﻿]/gu
+const HIDDEN = /[\p{Cc}\u061C\u180E\u200B\u200C\u200E\u200F\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu
 
 /** Text as the reader should see it: hidden characters shown as \uXXXX escapes. */
 export const visible = (text: string) =>
-  text.replace(HIDDEN, (c) => (c === '\n' || c === '\t' ? c : `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`))
+  text.replace(/\r\n?/g, '\n').replace(HIDDEN, (c) =>
+    c === '\n' || c === '\t' ? c : `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`)
