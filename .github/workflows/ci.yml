@@ -23,3 +23,17 @@ jobs:
       - run: cd chat-channel && npm ci --ignore-scripts --no-audit --no-fund
       - run: uv run pytest -q
       - run: cd chat-channel && node --test *.test.mjs
+      - run: cd web && npm ci --ignore-scripts --no-audit --no-fund && npm test && npm run build
+
+  image:
+    # The deployed image, including its web build stage, must build from a clean checkout.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t agent-chat-ci .
+      - name: the image serves the chat window
+        run: |
+          # root only so the throwaway SQLite file can be written in /app; production uses Postgres as appuser.
+          docker run -d --name ac --user root -p 8080:8080 -e AGENT_CHAT_ALLOW_SQLITE=1 agent-chat-ci
+          for i in $(seq 30); do curl -fs localhost:8080/health && break; sleep 1; done
+          curl -fs localhost:8080/app/ | grep -q '<div id="root">'

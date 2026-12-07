@@ -12,3 +12,4 @@ deploy.env
 .env.*
 CLAUDE.local.md
 chat_dev.db
+server/static/app/
