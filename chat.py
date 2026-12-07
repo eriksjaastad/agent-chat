@@ -35,6 +35,8 @@ ROOM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 MENTION = re.compile(r"(?<![\w@.-])@([A-Za-z0-9][A-Za-z0-9_-]*)")
 TIMEOUT = 15
 PAGE = 500
+# The values the hook (check_chat.PREFIX) and the web page flag; the server stores any short string.
+PRIORITIES = ("normal", "high", "urgent")
 
 
 class ChatError(Exception):
@@ -144,8 +146,8 @@ def mentions(text: str) -> list[str]:
     return list(dict.fromkeys(name for name in found if name))
 
 
-def send(config, text, to=None, room=None) -> dict:
-    payload = {"sender": my_address(config), "body": text, "priority": "normal"}
+def send(config, text, to=None, room=None, priority="normal") -> dict:
+    payload = {"sender": my_address(config), "body": text, "priority": priority}
     if room is not None:
         payload["to"] = f"room:{room_name(room)}"
         payload["metadata"] = {"room": room, "mentions": mentions(text)}
@@ -169,6 +171,8 @@ def main(argv=None) -> int:
     dest = snd.add_mutually_exclusive_group(required=True)
     dest.add_argument("--to")
     dest.add_argument("--room")
+    snd.add_argument("--priority", choices=PRIORITIES, default="normal",
+                     help="urgent and high are flagged by the hook and the web page (default: normal)")
     snd.add_argument("--json", action="store_true")
     snd.add_argument("text")
     args = parser.parse_args(argv)
@@ -194,7 +198,7 @@ def main(argv=None) -> int:
         else:
             if not args.text.strip():
                 raise ChatError("nothing to send")
-            row = send(config, args.text, to=args.to, room=args.room)
+            row = send(config, args.text, to=args.to, room=args.room, priority=args.priority)
             print(json.dumps(row) if args.json else f"Sent #{row.get('id')} as {row.get('sender')}")
     except ChatError as exc:
         print(f"chat.py: {exc}", file=sys.stderr)

@@ -85,6 +85,8 @@ make test
    AGENT_CHAT_API_KEY=$BOB_KEY AGENT_CHAT_SENDER=bob python3 chat.py list --room lounge
    ```
 
+   `send --priority urgent` (or `high`) flags a message: the hook prints it as `[URGENT]` (or `[HIGH]`) and the web page marks it. The default is `normal`.
+
 Open `http://127.0.0.1:8080/#key=<a key>` for a simple web page that reads and posts as that key's identity. The key goes after `#`, which a browser never sends to the server, so it stays out of access logs; the page keeps it for the tab, removes it from the address bar and sends it as the `X-API-Key` header. The older `?key=` form still works, but the server logs that first request with the key in it.
 
 ## How one identity can't post as another
