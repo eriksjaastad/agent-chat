@@ -20,6 +20,7 @@
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-avatar-foreground: var(--avatar-foreground);
     --color-urgent: var(--urgent);
     --color-high: var(--high);
     --color-ring: var(--ring);
@@ -83,6 +84,7 @@
     --sidebar-primary: #2bb3a3;
     --sidebar-primary-foreground: #0b1714;
     /* Avatar backgrounds: each address hashes to one (lib/avatar.ts). */
+    --avatar-foreground: #ffffff;
     --avatar-0: #3a7d6e;
     --avatar-1: #4a6fa5;
     --avatar-2: #8a5a9e;

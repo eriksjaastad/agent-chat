@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AtSign, Hash, MessagesSquare } from 'lucide-react'
+import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Login } from '@/components/Login'
@@ -8,6 +9,7 @@ import { ApiError, forgetKey, recentMessages, storedKey, storeKey, whoami, type 
 import { conversations, convKey } from '@/lib/conversations'
 
 const POLL_MS = 5000
+const POLL_TOAST = 'poll'
 
 type Session = { key: string; identity: string }
 
@@ -21,7 +23,14 @@ export default function App() {
     if (!key) return
     whoami(key)
       .then((identity) => setSession({ key, identity }))
-      .catch((err) => { if (err instanceof ApiError && err.status === 401) forgetKey() })
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          forgetKey()
+          toast.error('Your saved key is no longer accepted. Sign in again.')
+        } else {
+          toast.error(`Could not check your saved key: ${(err as Error).message}`)
+        }
+      })
       .finally(() => setChecking(false))
   }, [])
 
@@ -44,9 +53,22 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
 
   useEffect(() => {
     let live = true
+    // One toast per outage (a fixed id), updated while it lasts and dismissed when a poll succeeds.
     const load = () => recentMessages(session.key)
-      .then((rows) => { if (live) setMessages(rows) })
-      .catch((err) => { if (err instanceof ApiError && err.status === 401) onSignOut() })
+      .then((rows) => {
+        if (!live) return
+        setMessages(rows)
+        toast.dismiss(POLL_TOAST)
+      })
+      .catch((err) => {
+        if (!live) return
+        if (err instanceof ApiError && err.status === 401) {
+          toast.error('Your key is no longer accepted. Sign in again.', { id: POLL_TOAST })
+          onSignOut()
+        } else {
+          toast.error(`Can't reach the chat server: ${(err as Error).message}. Retrying.`, { id: POLL_TOAST, duration: Infinity })
+        }
+      })
     load()
     const timer = setInterval(load, POLL_MS)
     return () => { live = false; clearInterval(timer) }

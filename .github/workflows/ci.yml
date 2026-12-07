@@ -23,7 +23,8 @@ jobs:
       - run: cd chat-channel && npm ci --ignore-scripts --no-audit --no-fund
       - run: uv run pytest -q
       - run: cd chat-channel && node --test *.test.mjs
-      - run: cd web && npm ci --ignore-scripts --no-audit --no-fund && npm test && npm run build
+      - run: cd web && npm ci --ignore-scripts --no-audit --no-fund && npm test
+      - run: cd web && npx playwright install --with-deps chromium-headless-shell && npm run e2e
 
   image:
     # The deployed image, including its web build stage, must build from a clean checkout.
