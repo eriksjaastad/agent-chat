@@ -5,11 +5,12 @@
     python3 chat.py list [--room NAME] [--since TS] [--limit N] [--json]
     python3 chat.py send (--to ADDRESS | --room NAME) [--json] -- TEXT
 
-Config comes from the environment, then ~/.claude/agent-chat.env for anything
-the environment leaves unset: AGENT_CHAT_URL and AGENT_CHAT_API_KEY (both
-required), and optionally AGENT_CHAT_SENDER. Your address is AGENT_CHAT_SENDER
-when it is set in the environment; otherwise the project you run it in (see
-identity.py), or the file's AGENT_CHAT_SENDER outside a project.
+Config comes from the environment: AGENT_CHAT_URL and AGENT_CHAT_API_KEY (both
+required), and optionally AGENT_CHAT_SENDER. With no key there, it runs itself
+again through scripts/with-config.sh, which takes them from this checkout's
+Doppler config. Your address is AGENT_CHAT_SENDER when the caller sets it;
+otherwise the project you run it in (see identity.py), or Doppler's
+AGENT_CHAT_SENDER outside a project.
 
 `list` shows your inbox (direct messages and broadcasts) or one room, oldest
 first. Standard library only.
@@ -44,27 +45,26 @@ class ChatError(Exception):
 
 
 def load_config() -> dict[str, str]:
-    """The environment first, then ~/.claude/agent-chat.env for what it leaves unset."""
-    # governance: allow-silent SF003: empty means unset; the file may fill it, and a missing url or key raises below
+    """AGENT_CHAT_URL, AGENT_CHAT_API_KEY and AGENT_CHAT_SENDER from the environment."""
+    # governance: allow-silent SF003: empty means unset; a missing url or key raises below
     config = {var: os.environ.get(var, "").strip() for var in VARS}
-    # An explicit sender names this caller wherever it runs; the file's is only a fallback.
-    config["sender_from_env"] = config["AGENT_CHAT_SENDER"]
-    env_file = Path.home() / ".claude" / "agent-chat.env"
-    if env_file.exists():
-        for line in env_file.read_text().splitlines():
-            key, sep, value = line.strip().partition("=")
-            if sep and key.strip() in config and not config[key.strip()]:
-                config[key.strip()] = value.strip().strip("'\"")
+    if not config["AGENT_CHAT_API_KEY"] and not os.environ.get("AGENT_CHAT_VIA_CONFIG"):
+        # Once only: with-config.sh sets AGENT_CHAT_VIA_CONFIG, found config or not.
+        helper = Path(__file__).resolve().parent / "scripts" / "with-config.sh"
+        try:
+            os.execv(helper, [str(helper), sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+        except OSError as exc:
+            raise ChatError(f"Agent Chat has no key in the environment and cannot run {helper}: {exc}") from exc
+    # Through with-config.sh, AGENT_CHAT_SENDER may be Doppler's: a fallback, not the caller's choice.
+    config["sender_from_env"] = os.environ.get("AGENT_CHAT_EXPLICIT_SENDER", config["AGENT_CHAT_SENDER"]).strip()
     if not config["AGENT_CHAT_URL"] or not config["AGENT_CHAT_API_KEY"]:
         raise ChatError("Agent Chat is not configured: set AGENT_CHAT_URL and AGENT_CHAT_API_KEY "
-                        "in the environment or in ~/.claude/agent-chat.env")
+                        "in the environment, or run `doppler setup` in this checkout")
     return config
 
 
 def my_address(config: dict[str, str]) -> str:
-    address = config["sender_from_env"] or identity.address_for(Path.cwd())
-    if address is None and config["AGENT_CHAT_SENDER"]:
-        address = config["AGENT_CHAT_SENDER"]
+    address = config["sender_from_env"] or identity.address_for(Path.cwd()) or config["AGENT_CHAT_SENDER"]
     if not address:
         raise ChatError("No Agent Chat address here: run inside a project, or set AGENT_CHAT_SENDER")
     return address
