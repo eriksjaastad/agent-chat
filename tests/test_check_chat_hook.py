@@ -381,7 +381,7 @@ def test_plain_addresses_keep_their_existing_cursor_names():
 
 
 class TestShippedWrapper:
-    """check_chat.sh loads agent-chat.env and hands over; checked against a real local server."""
+    """check_chat.sh gets its config from Doppler and hands over; checked against a real local server."""
 
     @pytest.fixture
     def served(self, tmp_path):
@@ -400,22 +400,24 @@ class TestShippedWrapper:
 
         server = HTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        (tmp_path / ".claude").mkdir()
-        (tmp_path / ".claude" / "agent-chat.env").write_text(
-            f"AGENT_CHAT_URL=http://127.0.0.1:{server.server_port}\nAGENT_CHAT_API_KEY=secret-k\n")
+        url = f"http://127.0.0.1:{server.server_port}"
+        (tmp_path / ".claude").mkdir()  # Claude Code's own directory, where the hook keeps its state
         (tmp_path / "projects" / "demo").mkdir(parents=True)
         (tmp_path / "projects" / "demo" / ".git").mkdir()
-        yield tmp_path, seen
+        yield tmp_path, seen, url
         server.shutdown()
 
     @pytest.mark.parametrize("stdin, event", [(UPS, "UserPromptSubmit"), (b"", "PreToolUse")])
-    def test_end_to_end(self, served, stdin, event):
-        home, seen = served
-        env = {"PATH": os.environ["PATH"], "HOME": str(home), "PROJECTS_ROOT": str(home / "projects"),
-               "CLAUDE_PROJECT_DIR": str(home / "projects" / "demo"), "AGENT_CHAT_MACHINE": "laptop"}
+    def test_end_to_end(self, served, fake_doppler, stdin, event):
+        home, seen, url = served
+        bindir, log = fake_doppler
+        env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(home), "PROJECTS_ROOT": str(home / "projects"),
+               "CLAUDE_PROJECT_DIR": str(home / "projects" / "demo"), "AGENT_CHAT_MACHINE": "laptop",
+               "FAKE_LOG": str(log), "FAKE_PROJECT": "agent-chat", "FAKE_URL": url, "FAKE_KEY": "secret-k"}
         result = subprocess.run(["bash", str(HOOKS / "check_chat.sh")], input=stdin, env=env,
                                 capture_output=True, timeout=30)
         assert result.returncode == 0, result.stderr
         out = json.loads(result.stdout)["hookSpecificOutput"]
         assert out["hookEventName"] == event and "via the wrapper" in out["additionalContext"]
         assert seen[0][1] == "secret-k" and "for=demo" in seen[0][0]
+        assert "--scope" in log.read_text()  # the key came through Doppler

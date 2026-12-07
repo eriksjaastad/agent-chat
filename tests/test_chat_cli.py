@@ -7,6 +7,7 @@ thread. The CLI runs as a subprocess in a temp project, as a user would run it.
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -53,7 +54,7 @@ def server(tmp_path, monkeypatch):
 
 @pytest.fixture
 def project(tmp_path):
-    """A projects root holding project 'webshop', and an empty HOME (no agent-chat.env)."""
+    """A projects root holding project 'webshop', and an empty HOME."""
     root = tmp_path / "projects"
     (root / "webshop" / ".git").mkdir(parents=True)
     (tmp_path / "home").mkdir()
@@ -147,12 +148,45 @@ def test_missing_config_never_posts(project, server, missing):
     assert r.returncode == 1 and "not configured" in r.stderr
 
 
-def test_config_file_fills_what_the_environment_leaves_unset(project, server):
-    (project.parent / "home" / ".claude").mkdir()
-    (project.parent / "home" / ".claude" / "agent-chat.env").write_text(f"AGENT_CHAT_URL={server}\n")
-    r = cli(project, server, "whoami", extra={"AGENT_CHAT_URL": ""})
-    assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "webshop"
+def via_doppler(project, server, fake_doppler, *args, cwd=None, sender="", scope="agent-chat"):
+    """chat.py with no key in the environment and a Doppler config holding k-fleet."""
+    bindir, log = fake_doppler
+    return cli(project, server, *args, key="", cwd=cwd, extra={
+        "PATH": f"{bindir}:/usr/bin:/bin", "FAKE_LOG": str(log), "FAKE_PROJECT": scope,
+        "FAKE_URL": server, "FAKE_KEY": "k-fleet", "FAKE_SENDER": sender})
+
+
+def test_doppler_supplies_a_missing_key_and_its_cache_spares_the_network(project, server, fake_doppler):
+    first = via_doppler(project, server, fake_doppler, "whoami")
+    second = via_doppler(project, server, fake_doppler, "whoami")
+    assert (first.returncode, first.stdout.strip()) == (0, "webshop"), first.stderr
+    assert (second.returncode, second.stdout.strip()) == (0, "webshop"), second.stderr
+    first_run, second_run = fake_doppler[1].read_text().splitlines()
+    assert f"--scope {ROOT}" in first_run and "--fallback-only" not in first_run
+    assert "--fallback-only" in second_run  # the fallback file is under an hour old
+    assert "Reading secrets" not in second.stderr
+
+
+def test_a_stale_cache_is_fetched_afresh(project, server, fake_doppler):
+    cache = project.parent / "home" / ".agent-chat" / "doppler-fallback"
+    cache.parent.mkdir()
+    cache.touch()
+    os.utime(cache, (time.time() - 7200, time.time() - 7200))
+    assert via_doppler(project, server, fake_doppler, "whoami").returncode == 0
+    assert "--fallback-only" not in fake_doppler[1].read_text()
+
+
+def test_no_doppler_config_reports_what_is_missing(project, server, fake_doppler):
+    r = via_doppler(project, server, fake_doppler, "whoami", scope="")
+    assert r.returncode == 1 and "not configured" in r.stderr
+    assert fake_doppler[1].read_text() == ""
+
+
+def test_a_key_in_the_environment_never_calls_doppler(project, server, fake_doppler):
+    bindir, log = fake_doppler
+    r = cli(project, server, "whoami", extra={"PATH": f"{bindir}:/usr/bin:/bin", "FAKE_LOG": str(log),
+                                              "FAKE_PROJECT": "agent-chat"})
+    assert r.stdout.strip() == "webshop" and log.read_text() == ""
 
 
 def test_an_explicit_sender_wins_over_the_project(project, server):
@@ -160,11 +194,10 @@ def test_an_explicit_sender_wins_over_the_project(project, server):
     assert r.stdout.strip() == "alice"
 
 
-def test_the_files_sender_does_not_override_the_project(project, server):
-    (project.parent / "home" / ".claude").mkdir()
-    (project.parent / "home" / ".claude" / "agent-chat.env").write_text("AGENT_CHAT_SENDER=lead\n")
-    assert cli(project, server, "whoami").stdout.strip() == "webshop"
-    assert cli(project, server, "whoami", cwd=project.parent / "home").stdout.strip() == "lead"
+def test_dopplers_sender_does_not_override_the_project(project, server, fake_doppler):
+    assert via_doppler(project, server, fake_doppler, "whoami", sender="lead").stdout.strip() == "webshop"
+    away = via_doppler(project, server, fake_doppler, "whoami", sender="lead", cwd=project.parent / "home")
+    assert away.stdout.strip() == "lead"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

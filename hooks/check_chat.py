@@ -9,9 +9,9 @@ for the session, so a `cd` can't change who it speaks for. It is mapped by
 identity.address_for(). With no project, it falls back to AGENT_CHAT_SENDER,
 and with neither it does nothing.
 
-Config: AGENT_CHAT_URL and AGENT_CHAT_API_KEY, from the environment or
-~/.claude/agent-chat.env (check_chat.sh reads it). No key: the hook does
-nothing. No URL: the hook records why in the drop log and does nothing.
+Config: AGENT_CHAT_URL and AGENT_CHAT_API_KEY, from the environment or this
+checkout's Doppler config (check_chat.sh runs it through scripts/with-config.sh).
+No key: the hook does nothing. No URL: the hook records why in the drop log and does nothing.
 
 State, one pair of files per address in ~/.claude:
   chat_cursor.<slug>    the server timestamp of the last message seen.
@@ -238,7 +238,7 @@ def main():
         # governance: allow-silent SF003: an empty URL is recorded in the drop log on the next line
         url = os.environ.get("AGENT_CHAT_URL", "").strip()
         if not url:
-            drop("no_url", "set AGENT_CHAT_URL in the environment or ~/.claude/agent-chat.env")
+            drop("no_url", "set AGENT_CHAT_URL in the environment or the Doppler config")
             return
         messages = poll(address, api_key, url)
         output = hook_output(render(messages), user_prompt_submit) if messages else ""

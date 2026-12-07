@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # check_chat.sh — the command settings.json wires for the Agent Chat poll,
-# which is check_chat.py. It stays a shell script only to load
-# ~/.claude/agent-chat.env, which is shell syntax; set -a exports what it sets.
-set -a
-[[ -f "$HOME/.claude/agent-chat.env" ]] && source "$HOME/.claude/agent-chat.env"
-set +a
-exec python3 "$(dirname "${BASH_SOURCE[0]}")/check_chat.py"
+# which is check_chat.py. It runs it through scripts/with-config.sh, which takes
+# the config from the environment or, failing that, this checkout's Doppler config.
+here="$(dirname "${BASH_SOURCE[0]}")"
+exec "$here/../scripts/with-config.sh" python3 "$here/check_chat.py"
