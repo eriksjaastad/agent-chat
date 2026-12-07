@@ -85,7 +85,7 @@ make test
    AGENT_CHAT_API_KEY=$BOB_KEY AGENT_CHAT_SENDER=bob python3 chat.py list --room lounge
    ```
 
-   `send --priority urgent` (or `high`) flags a message: the hook prints it as `[URGENT]` (or `[HIGH]`) and the chat window marks it. The default is `normal`.
+   `send --reply-to <id>` replies to a message, starting or continuing its thread. `send --priority urgent` (or `high`) flags a message: the hook prints it as `[URGENT]` (or `[HIGH]`) and the chat window marks it. The default is `normal`.
 
 **The chat window.** Run `make web` once, then open `http://127.0.0.1:8080/` and sign in with a key. It lists your rooms and direct messages with unread counts, shows each conversation as it arrives (urgent and high flagged), opens reply threads in a side panel, and posts as the key's identity: Enter sends, Shift+Enter adds a line, and a picker sets the priority. The key stays in that tab's session storage and goes to the server as the `X-API-Key` header, never in a link. An older `/#key=<a key>` link still works: the key is taken from the fragment, which a browser never sends to the server, and wiped from the address bar. Read marks are kept in that browser's local storage.
 

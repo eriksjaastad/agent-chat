@@ -1,7 +1,8 @@
 import { memo, useState } from 'react'
-import { CornerDownRight, MessageSquareText } from 'lucide-react'
+import { CornerDownRight, MessageSquareText, Reply } from 'lucide-react'
 import { Virtuoso } from 'react-virtuoso'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import type { Message } from '@/lib/api'
@@ -68,6 +69,14 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
               : <span className="truncate">a message that is no longer loaded (#{m.reply_to})</span>}
           </button>
         </div>
+      )}
+      {onOpenThread && (
+        // Every message can start a thread; shown on hover, and on focus for the keyboard.
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Reply in thread" title="Reply in thread"
+                onClick={() => onOpenThread(m.id)}
+                className="absolute top-0 right-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+          <Reply />
+        </Button>
       )}
       <div className="flex gap-4">
         <div className="w-10 shrink-0">

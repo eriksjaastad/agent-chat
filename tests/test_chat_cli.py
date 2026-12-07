@@ -95,6 +95,20 @@ def test_send_priority_reaches_the_server_and_defaults_to_normal(project, server
     assert [(m["body"], m["priority"]) for m in rows] == [("fire", "urgent"), ("calm", "normal")]
 
 
+def test_send_reply_to_starts_a_thread_and_list_shows_it(project, server):
+    root = json.loads(cli(project, server, "send", "--room", "plans", "--json", "--", "Ship Friday?").stdout)
+    r = cli(project, server, "send", "--room", "plans", "--reply-to", str(root["id"]), "--json", "--", "Yes")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["reply_to"] == root["id"]
+    listed = cli(project, server, "list", "--room", "plans").stdout
+    assert f"(reply to #{root['id']}): Yes" in listed
+
+
+def test_send_reply_to_must_be_a_number(project):
+    r = cli(project, "http://127.0.0.1:9", "send", "--room", "plans", "--reply-to", "abc", "--", "x")
+    assert r.returncode == 2 and "--reply-to" in r.stderr
+
+
 def test_send_refuses_an_unknown_priority_before_any_request(project):
     # No server: a request would fail as unreachable (exit 1), so exit 2 proves argparse refused it first.
     r = cli(project, "http://127.0.0.1:9", "send", "--to", "alice", "--priority", "loud", "--", "x")

@@ -146,8 +146,10 @@ def mentions(text: str) -> list[str]:
     return list(dict.fromkeys(name for name in found if name))
 
 
-def send(config, text, to=None, room=None, priority="normal") -> dict:
+def send(config, text, to=None, room=None, priority="normal", reply_to=None) -> dict:
     payload = {"sender": my_address(config), "body": text, "priority": priority}
+    if reply_to is not None:
+        payload["reply_to"] = reply_to  # the server checks it is a message id
     if room is not None:
         payload["to"] = f"room:{room_name(room)}"
         payload["metadata"] = {"room": room, "mentions": mentions(text)}
@@ -173,6 +175,8 @@ def main(argv=None) -> int:
     dest.add_argument("--room")
     snd.add_argument("--priority", choices=PRIORITIES, default="normal",
                      help="urgent and high are flagged by the hook and the web page (default: normal)")
+    snd.add_argument("--reply-to", type=int, metavar="ID",
+                     help="reply to message ID, starting or continuing its thread")
     snd.add_argument("--json", action="store_true")
     snd.add_argument("text")
     args = parser.parse_args(argv)
@@ -193,12 +197,14 @@ def main(argv=None) -> int:
                 # send the terminal escape sequences; continuation lines indent.
                 for m in rows:
                     to = f" -> {identity.inert(m['recipient'])}" if m.get("recipient") else ""
+                    if m.get("reply_to"):
+                        to += f" (reply to #{identity.inert(m['reply_to'])})"
                     print(f"#{identity.inert(m.get('id'))} {identity.inert(m.get('ts'))} "
                           f"{identity.inert(m.get('sender'))}{to}: {identity.inert(m.get('body', ''), '    ')}")
         else:
             if not args.text.strip():
                 raise ChatError("nothing to send")
-            row = send(config, args.text, to=args.to, room=args.room, priority=args.priority)
+            row = send(config, args.text, to=args.to, room=args.room, priority=args.priority, reply_to=args.reply_to)
             print(json.dumps(row) if args.json else f"Sent #{row.get('id')} as {row.get('sender')}")
     except ChatError as exc:
         print(f"chat.py: {exc}", file=sys.stderr)

@@ -158,6 +158,20 @@ test('a reply from the thread panel lands in the thread', async ({ page, request
   await expect(page.getByRole('button', { name: '2 replies' })).toBeVisible()
 })
 
+test('any message can start a thread from its Reply action', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:fresh', body: 'Who owns the rollout?' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'fresh' }).click()
+  const row = page.getByRole('log', { name: 'Messages in #fresh' }).getByRole('article').filter({ hasText: 'Who owns the rollout?' })
+  await row.hover()
+  await row.getByRole('button', { name: 'Reply in thread' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).fill('I do')
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).press('Enter')
+  await expect(panel.locator('p', { hasText: 'I do' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '1 reply' })).toBeVisible()
+})
+
 test('the root address opens the window, and an old #key= link still signs in', async ({ page }) => {
   await page.goto('/#key=k-alice')
   await expect(page.getByRole('navigation', { name: 'Conversations' })).toBeVisible()
