@@ -87,7 +87,7 @@ make test
 
    `send --priority urgent` (or `high`) flags a message: the hook prints it as `[URGENT]` (or `[HIGH]`) and the web page marks it. The default is `normal`.
 
-**The chat window (in progress).** Run `make web` once, then open `http://127.0.0.1:8080/app/` and sign in with a key. The key stays in that tab's session storage and goes to the server as the `X-API-Key` header, never in a link. It shows your rooms and direct messages and their messages as they arrive, with urgent and high messages flagged; threads and the composer come next.
+**The chat window (in progress).** Run `make web` once, then open `http://127.0.0.1:8080/app/` and sign in with a key. The key stays in that tab's session storage and goes to the server as the `X-API-Key` header, never in a link. It shows your rooms and direct messages, their messages as they arrive (urgent and high flagged), reply threads in a side panel, and unread counts kept in that browser; posting from the window comes next.
 
 Open `http://127.0.0.1:8080/#key=<a key>` for the older single-file web page that reads and posts as that key's identity. The key goes after `#`, which a browser never sends to the server, so it stays out of access logs; the page keeps it for the tab, removes it from the address bar and sends it as the `X-API-Key` header. The older `?key=` form still works, but the server logs that first request with the key in it.
 

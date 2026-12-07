@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { CornerDownRight, MessageSquareText } from 'lucide-react'
 import { Virtuoso } from 'react-virtuoso'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -8,12 +9,22 @@ import { rows, shortTime, visible, when, type Row } from '@/lib/stream'
 import { IdentityAvatar } from './IdentityAvatar'
 
 const FLAG: Record<string, { label: string; badge: string; row: string }> = {
-  urgent: { label: 'Urgent', badge: 'bg-urgent/15 text-urgent', row: 'border-urgent bg-urgent/[0.06]' },
-  high: { label: 'High', badge: 'bg-high/15 text-high', row: 'border-high bg-high/[0.05]' },
+  urgent: { label: 'Urgent', badge: 'bg-urgent/15 text-urgent', row: 'border-urgent bg-urgent/5' },
+  high: { label: 'High', badge: 'bg-high/15 text-high', row: 'border-high bg-high/5' },
+}
+const BADGE = 'h-4 rounded-sm px-1.5 text-xs uppercase tracking-wide'
+
+type Props = {
+  messages: Message[]
+  title: string
+  /** Every loaded message by id, for "replying to" previews; replies can point outside this list. */
+  byId?: Map<number, Message>
+  replyCounts?: Map<number, number>
+  onOpenThread?: (rootId: number) => void
 }
 
 /** One conversation's messages, newest at the bottom; it follows new messages only while you are at the bottom. */
-export function MessageStream({ messages, title }: { messages: Message[]; title: string }) {
+export function MessageStream({ messages, title, byId, replyCounts, onOpenThread }: Props) {
   const items = rows(messages)
   if (!items.length) {
     return <p className="grid flex-1 place-items-center text-muted-foreground">No messages in {title} yet.</p>
@@ -30,39 +41,61 @@ export function MessageStream({ messages, title }: { messages: Message[]; title:
       alignToBottom
       increaseViewportBy={400}
       components={{ Footer: () => <div className="h-4" /> }}
-      itemContent={(_, row) => <MessageRow row={row} />}
+      itemContent={(_, row) => (
+        <MessageRow row={row} parent={row.message.reply_to === null ? undefined : byId?.get(row.message.reply_to)}
+                    replies={replyCounts?.get(row.message.id) ?? 0} onOpenThread={onOpenThread} />
+      )}
     />
   )
 }
 
-const MessageRow = memo(function MessageRow({ row: { message: m, head } }: { row: Row }) {
+type RowProps = { row: Row; parent?: Message; replies: number; onOpenThread?: (rootId: number) => void }
+
+const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent, replies, onOpenThread }: RowProps) {
   const flag = FLAG[m.priority]
   return (
     <article
-      aria-label={`${m.sender}, ${when(m.ts)}`}
-      className={cn('group relative flex gap-4 border-l-2 border-transparent py-0.5 pr-12 pl-[14px] hover:bg-black/10',
-        head && 'mt-[17px]', flag?.row)}>
-      <div className="w-10 shrink-0">
-        {head ? <IdentityAvatar address={m.sender} size="lg" />
-          : <time dateTime={m.ts} className="tabular invisible block pt-[3px] text-right font-mono text-[11px] leading-[20px] text-muted-foreground group-hover:visible">
-              {shortTime(m.ts)}
-            </time>}
-      </div>
-      <div className="min-w-0 flex-1">
-        {head && (
-          <header className="flex items-baseline gap-2">
-            <span className="font-mono text-[13px] font-medium text-foreground">{visible(m.sender)}</span>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <time dateTime={m.ts} className="text-xs text-muted-foreground">{when(m.ts)}</time>
-              </TooltipTrigger>
-              <TooltipContent>{new Date(m.ts).toLocaleString()} · #{m.id}</TooltipContent>
-            </Tooltip>
-            {flag && <Badge className={cn('h-4 rounded-sm px-1.5 text-[10px] uppercase tracking-wide', flag.badge)}>{flag.label}</Badge>}
-          </header>
-        )}
-        {!head && flag && <Badge className={cn('h-4 rounded-sm px-1.5 text-[10px] uppercase tracking-wide', flag.badge)}>{flag.label}</Badge>}
-        <p className="leading-[22px] break-words whitespace-pre-wrap text-foreground/90">{visible(m.body)}</p>
+      aria-label={`${visible(m.sender)}, ${when(m.ts)}`}
+      className={cn('group relative border-l-2 border-transparent py-0.5 pr-12 pl-4 hover:bg-row-hover', head && 'mt-5', flag?.row)}>
+      {m.reply_to !== null && (
+        <button type="button" disabled={!onOpenThread} onClick={() => onOpenThread?.(m.reply_to!)}
+                className="ml-14 flex max-w-full items-center gap-1.5 truncate text-xs text-muted-foreground enabled:hover:text-foreground">
+          <CornerDownRight className="size-3.5 shrink-0" />
+          {parent
+            ? <><span className="font-mono">{visible(parent.sender)}</span><span className="truncate">{visible(parent.body).split('\n')[0]}</span></>
+            : <span>a message that is no longer loaded (#{m.reply_to})</span>}
+        </button>
+      )}
+      <div className="flex gap-4">
+        <div className="w-10 shrink-0">
+          {head ? <IdentityAvatar address={m.sender} size="lg" />
+            : <time dateTime={m.ts} className="tabular invisible block pt-1 text-right font-mono text-xs leading-5 whitespace-nowrap text-muted-foreground group-hover:visible">
+                {shortTime(m.ts)}
+              </time>}
+        </div>
+        <div className="min-w-0 flex-1">
+          {head && (
+            <header className="flex items-baseline gap-2">
+              <span className="font-mono font-medium text-foreground">{visible(m.sender)}</span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <time dateTime={m.ts} className="text-xs text-muted-foreground">{when(m.ts)}</time>
+                </TooltipTrigger>
+                <TooltipContent>{new Date(m.ts).toLocaleString()} · #{m.id}</TooltipContent>
+              </Tooltip>
+              {flag && <Badge className={cn(BADGE, flag.badge)}>{flag.label}</Badge>}
+            </header>
+          )}
+          {!head && flag && <Badge className={cn(BADGE, flag.badge)}>{flag.label}</Badge>}
+          <p className="leading-6 break-words whitespace-pre-wrap text-foreground/90">{visible(m.body)}</p>
+          {replies > 0 && onOpenThread && (
+            <button type="button" onClick={() => onOpenThread(m.id)}
+                    className="mt-1 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-primary hover:underline">
+              <MessageSquareText className="size-3.5" />
+              {replies === 1 ? '1 reply' : `${replies} replies`}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   )

@@ -70,3 +70,40 @@ test('a DM shows both directions and only its two parties', async ({ page, reque
   await expect(log.getByText('on it')).toBeVisible()
   await expect(log.getByText('green')).toHaveCount(0) // a room post, not part of this DM
 })
+
+test('replies show a count, open a docked thread, and a reply links back to its thread', async ({ page, request }) => {
+  const root = await (await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:threads', body: 'Release plan for Friday' })).json()
+  const r1 = await (await post(request, 'k-alice', { sender: 'alice', recipient: 'room:threads', body: 'Looks good', reply_to: root.id })).json()
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:threads', body: 'Merged the last fix', reply_to: r1.id })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'threads' }).click()
+  const log = page.getByRole('log', { name: 'Messages in #threads' })
+  await log.getByRole('button', { name: '2 replies' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  await expect(panel.getByText('Merged the last fix')).toBeVisible()
+  await expect(panel.locator('p', { hasText: 'Looks good' })).toBeVisible() // the message, not the reply preview
+  await panel.getByRole('button', { name: 'Close thread' }).click()
+  await expect(panel).toHaveCount(0)
+  // a reply to a reply still opens the whole thread
+  await log.getByRole('button', { name: /alice\s*Looks good/ }).click()
+  await expect(panel.getByText('Release plan for Friday')).toBeVisible()
+})
+
+test('unread counts appear for other conversations, clear when opened, and the open one never jumps', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:quiet', body: 'old news' })
+  await page.goto('/app/#key=k-alice')
+  const nav = page.getByRole('navigation', { name: 'Conversations' })
+  await nav.getByRole('button', { name: 'quiet' }).click()
+  await expect(page.getByRole('log', { name: 'Messages in #quiet' })).toBeVisible()
+
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:busy', body: 'new one' })
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:busy', body: 'and another' })
+  const busy = nav.getByRole('button', { name: /busy/ })
+  await expect(busy).toContainText('2', { timeout: 10_000 })
+  await expect(page.getByRole('log', { name: 'Messages in #quiet' })).toBeVisible() // still where you were
+
+  await busy.click()
+  await expect(busy).not.toContainText('unread')
+  await page.reload() // read marks survive a reload
+  await expect(nav.getByRole('button', { name: /busy/ })).not.toContainText('unread')
+})
