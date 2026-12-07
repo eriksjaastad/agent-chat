@@ -58,13 +58,16 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
       aria-label={`${visible(m.sender)}, ${when(m.ts)}`}
       className={cn('group relative border-l-2 border-transparent py-0.5 pr-12 pl-4 hover:bg-row-hover', head && 'mt-5', flag?.row)}>
       {m.reply_to !== null && (
-        <button type="button" disabled={!onOpenThread} onClick={() => onOpenThread?.(m.reply_to!)}
-                className="ml-14 flex max-w-full items-center gap-1.5 truncate text-xs text-muted-foreground enabled:hover:text-foreground">
-          <CornerDownRight className="size-3.5 shrink-0" />
-          {parent
-            ? <><span className="font-mono">{visible(parent.sender)}</span><span className="truncate">{visible(parent.body).split('\n')[0]}</span></>
-            : <span>a message that is no longer loaded (#{m.reply_to})</span>}
-        </button>
+        <div className="min-w-0 pl-14">
+          <button type="button" disabled={!onOpenThread || !parent} onClick={() => onOpenThread?.(m.reply_to!)}
+                  className="flex w-full min-w-0 items-center gap-1.5 text-left text-xs text-muted-foreground enabled:hover:text-foreground">
+            <CornerDownRight className="size-3.5 shrink-0" />
+            {parent
+              ? <><span className="shrink-0 font-mono">{visible(parent.sender)}</span>
+                  <span className="min-w-0 truncate">{visible(parent.body).split('\n')[0]}</span></>
+              : <span className="truncate">a message that is no longer loaded (#{m.reply_to})</span>}
+          </button>
+        </div>
       )}
       <div className="flex gap-4">
         <div className="w-10 shrink-0">

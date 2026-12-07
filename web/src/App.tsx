@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Login } from '@/components/Login'
+import { Composer } from '@/components/Composer'
 import { MessageStream } from '@/components/MessageStream'
 import { ThreadPanel } from '@/components/ThreadPanel'
 import { Sidebar } from '@/components/Sidebar'
@@ -57,7 +58,7 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
   const [selected, setSelected] = useState<string | null>(null)
   const [threadRoot, setThreadRoot] = useState<number | null>(null)
   const [seen, setSeen] = useState<Seen>(() => loadSeen(session.identity))
-  const [since] = useState(() => firstSeen(session.identity))
+  const [since, setSince] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
@@ -66,6 +67,8 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
       .then((rows) => {
         if (!live) return
         setMessages(rows)
+        // The first poll fixes the unread baseline at the newest message, in server time.
+        setSince((cur) => cur ?? firstSeen(session.identity, rows.at(-1)?.ts ?? ''))
         // Until you pick one, the conversation with the newest message opens, and stays open.
         setSelected((cur) => {
           if (cur !== null) return cur
@@ -103,8 +106,13 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
   // The open conversation counts as read up to its newest message.
   const marks = useMemo(() => (current ? { ...seen, [convKey(current)]: current.lastTs } : seen), [seen, current])
   useEffect(() => saveSeen(session.identity, marks), [session.identity, marks])
-  const unreadCounts = useMemo(() => unread(convs, messages, session.identity, marks, since),
+  const unreadCounts = useMemo(() => unread(convs, messages, session.identity, marks, since ?? ''),
     [convs, messages, session.identity, marks, since])
+
+  // A sent message shows at once; the next poll brings the same row (same id) and changes nothing.
+  const onSent = useCallback((row: Message) =>
+    setMessages((cur) => (cur.some((m) => m.id === row.id) ? cur : [...cur, row])), [])
+  const target = current ? (current.kind === 'room' ? `room:${current.id}` : current.id) : ''
 
   const select = (key: string) => {
     setSeen(marks)
@@ -129,14 +137,21 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
           <h1 className="truncate font-semibold">{current ? name : 'No conversation open'}</h1>
         </header>
         {current
-          ? <MessageStream key={convKey(current)} messages={shown} title={title} byId={byId}
-                           replyCounts={counts} onOpenThread={openThread} />
+          ? <>
+              <MessageStream key={convKey(current)} messages={shown} title={title} byId={byId}
+                             replyCounts={counts} onOpenThread={openThread} />
+              <Composer key={`c-${convKey(current)}`} apiKey={session.key} sender={session.identity} to={target}
+                        placeholder={`Message ${title}`} onSent={onSent} />
+            </>
           : <p className="grid flex-1 place-items-center p-8 text-center text-muted-foreground">
               No rooms or direct messages yet. They show up here once someone posts.
             </p>}
       </main>
       {threadMessages.length > 0 &&
-        <ThreadPanel messages={threadMessages} byId={byId} onClose={() => setThreadRoot(null)} />}
+        <ThreadPanel messages={threadMessages} byId={byId} onClose={() => setThreadRoot(null)}
+                     composer={current && threadRoot !== null &&
+                       <Composer key={`t-${threadRoot}`} apiKey={session.key} sender={session.identity} to={target}
+                                 replyTo={threadRoot} placeholder="Reply in thread" onSent={onSent} />} />}
     </div>
   )
 }

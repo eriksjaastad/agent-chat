@@ -13,12 +13,20 @@ export function loadSeen(identity: string): Seen {
   }
 }
 
-export const saveSeen = (identity: string, seen: Seen) => localStorage.setItem(seenKey(identity), JSON.stringify(seen))
+/** Save read marks, keeping the later mark where another tab has read further. */
+export function saveSeen(identity: string, seen: Seen): void {
+  const merged = { ...loadSeen(identity) }
+  for (const [k, ts] of Object.entries(seen)) if (!merged[k] || ts > merged[k]) merged[k] = ts
+  localStorage.setItem(seenKey(identity), JSON.stringify(merged))
+}
 
-/** When this browser first opened the window as `identity`: history older than that never counts as unread. */
-export function firstSeen(identity: string, now = new Date().toISOString()): string {
+/**
+ * The newest message when this browser first opened the window as `identity`: older history never
+ * counts as unread. It is a server timestamp, so the browser's clock can't shift it.
+ */
+export function firstSeen(identity: string, newestTs: string): string {
   const stored = localStorage.getItem(sinceKey(identity))
-  if (stored) return stored
-  localStorage.setItem(sinceKey(identity), now)
-  return now
+  if (stored !== null) return stored
+  localStorage.setItem(sinceKey(identity), newestTs)
+  return newestTs
 }

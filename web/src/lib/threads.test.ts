@@ -23,6 +23,10 @@ describe('threads', () => {
   it('collects a thread in order', () => {
     expect(thread(1, chain).map((m) => m.id)).toEqual([1, 2, 3])
   })
+  it('leaves out a reply posted to another conversation', () => {
+    const stray = msg(9, 'carl', 'room:elsewhere', '2026-12-07T10:09:00Z', 1)
+    expect(thread(1, [...chain, stray]).map((m) => m.id)).toEqual([1, 2, 3])
+  })
 })
 
 describe('unread', () => {

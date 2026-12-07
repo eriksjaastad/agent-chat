@@ -25,10 +25,14 @@ export function replyCounts(messages: Message[]): Map<number, number> {
   return counts
 }
 
-/** A thread: its root and every reply under it, oldest first. */
+/**
+ * A thread: its root and every reply under it, oldest first. The server lets a reply name any
+ * earlier message, so replies posted to another conversation than the root's are left out.
+ */
 export function thread(rootId: number, messages: Message[]): Message[] {
   const r = roots(messages)
-  return messages.filter((m) => r.get(m.id) === rootId)
+  const root = messages.find((m) => m.id === rootId)
+  return messages.filter((m) => r.get(m.id) === rootId && (!root || m.recipient === root.recipient))
 }
 
 export type Seen = Record<string, string> // conversation key -> newest timestamp read

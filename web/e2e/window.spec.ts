@@ -107,3 +107,60 @@ test('unread counts appear for other conversations, clear when opened, and the o
   await page.reload() // read marks survive a reload
   await expect(nav.getByRole('button', { name: /busy/ })).not.toContainText('unread')
 })
+
+test('the composer posts as you: Enter sends, Shift+Enter breaks a line, priority sticks to the message', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:compose', body: 'anyone there?' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'compose' }).click()
+  const box = page.getByRole('textbox', { name: 'Message #compose' })
+  await box.fill('first line')
+  await box.press('Shift+Enter')
+  await box.pressSequentially('second line')
+  await box.press('Enter')
+  const log = page.getByRole('log', { name: 'Messages in #compose' })
+  await expect(log.locator('p', { hasText: 'first line' })).toHaveText('first line\nsecond line')
+  await expect(box).toHaveValue('')
+
+  await page.getByRole('combobox', { name: 'Priority' }).click()
+  await page.getByRole('option', { name: 'Urgent' }).click()
+  await box.fill('fire drill')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(log.getByText('Urgent', { exact: true })).toBeVisible()
+
+  const rows = (await (await request.get('/messages?order=desc&limit=5', { headers: { 'X-API-Key': 'k-alice' } })).json()).messages
+  const mine = rows.filter((m: { sender: string }) => m.sender === 'alice' && m.recipient === 'room:compose')
+  expect(mine.map((m: { body: string; priority: string }) => [m.body, m.priority]))
+    .toEqual([['first line\nsecond line', 'normal'], ['fire drill', 'urgent']])
+})
+
+test('a refused post keeps the text and says why', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'alice', body: 'ping' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'webshop' }).click()
+  await page.route('**/send', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"body is too long"}' }))
+  const box = page.getByRole('textbox', { name: 'Message webshop' })
+  await box.fill('this will bounce')
+  await box.press('Enter')
+  await expect(page.getByText('Not sent: body is too long')).toBeVisible()
+  await expect(box).toHaveValue('this will bounce')
+})
+
+test('a reply from the thread panel lands in the thread', async ({ page, request }) => {
+  const root = await (await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:replies', body: 'Ship today?' })).json()
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:replies', body: 'thoughts welcome', reply_to: root.id })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'replies' }).click()
+  await page.getByRole('button', { name: '1 reply' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).fill('Yes, after the soak')
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).press('Enter')
+  await expect(panel.locator('p', { hasText: 'Yes, after the soak' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '2 replies' })).toBeVisible()
+})
+
+test('the root address opens the window, and an old #key= link still signs in', async ({ page }) => {
+  await page.goto('/#key=k-alice')
+  await expect(page.getByRole('navigation', { name: 'Conversations' })).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/app/')
+  expect(page.url()).not.toContain('k-alice')
+})

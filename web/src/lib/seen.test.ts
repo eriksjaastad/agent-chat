@@ -21,7 +21,15 @@ it('treats a corrupt entry as nothing read', () => {
   expect(loadSeen('alice')).toEqual({})
 })
 
+it('keeps the later mark when another tab has read further', () => {
+  saveSeen('alice', { 'room:ops': '2026-12-07T10:05:00Z' })
+  saveSeen('alice', { 'room:ops': '2026-12-07T10:01:00Z', 'room:dev': '2026-12-07T09:00:00Z' })
+  expect(loadSeen('alice')).toEqual({ 'room:ops': '2026-12-07T10:05:00Z', 'room:dev': '2026-12-07T09:00:00Z' })
+})
+
 it('remembers the first visit, so old history never counts as unread', () => {
   expect(firstSeen('alice', '2026-12-07T09:00:00Z')).toBe('2026-12-07T09:00:00Z')
   expect(firstSeen('alice', '2026-12-08T09:00:00Z')).toBe('2026-12-07T09:00:00Z')
+  expect(firstSeen('bob', '')).toBe('') // an empty server: everything later is new
+  expect(firstSeen('bob', '2026-12-08T09:00:00Z')).toBe('')
 })
