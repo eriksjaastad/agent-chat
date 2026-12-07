@@ -158,6 +158,41 @@ test('a reply from the thread panel lands in the thread', async ({ page, request
   await expect(page.getByRole('button', { name: '2 replies' })).toBeVisible()
 })
 
+test('any message can start a thread from its Reply action', async ({ page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:fresh', body: 'Who owns the rollout?' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'fresh' }).click()
+  const row = page.getByRole('log', { name: 'Messages in #fresh' }).getByRole('article').filter({ hasText: 'Who owns the rollout?' })
+  await row.hover()
+  await row.getByRole('button', { name: 'Reply in thread' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).fill('I do')
+  await panel.getByRole('textbox', { name: 'Reply in thread' }).press('Enter')
+  await expect(panel.locator('p', { hasText: 'I do' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '1 reply' })).toBeVisible()
+})
+
+test('the Reply action shows on keyboard focus and on a touch screen', async ({ browser, page, request }) => {
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:reach', body: 'Anyone on call?' })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'reach' }).click()
+  const reply = page.getByRole('article').filter({ hasText: 'Anyone on call?' }).getByRole('button', { name: 'Reply in thread' })
+  await page.mouse.move(0, 0)
+  await expect(reply).toHaveCSS('opacity', '0')
+  await reply.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab') // focus-visible needs a keyboard focus
+  await expect(reply).toBeFocused()
+  await expect(reply).toHaveCSS('opacity', '1')
+
+  const touch = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 800, height: 700 } })
+  await touch.goto('/app/#key=k-alice')
+  await touch.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'reach' }).click()
+  await expect(touch.getByRole('article').filter({ hasText: 'Anyone on call?' })
+    .getByRole('button', { name: 'Reply in thread' })).toHaveCSS('opacity', '1')
+  await touch.close()
+})
+
 test('the root address opens the window, and an old #key= link still signs in', async ({ page }) => {
   await page.goto('/#key=k-alice')
   await expect(page.getByRole('navigation', { name: 'Conversations' })).toBeVisible()
