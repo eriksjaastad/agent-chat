@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { CornerDownRight, MessageSquareText } from 'lucide-react'
 import { Virtuoso } from 'react-virtuoso'
 import { Badge } from '@/components/ui/badge'
@@ -78,7 +78,7 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
         </div>
         <div className="min-w-0 flex-1">
           {head && (
-            <header className="flex items-baseline gap-2">
+            <header className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-mono font-medium text-foreground">{visible(m.sender)}</span>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -90,7 +90,7 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
             </header>
           )}
           {!head && flag && <Badge className={cn(BADGE, flag.badge)}>{flag.label}</Badge>}
-          <p className="leading-6 break-words whitespace-pre-wrap text-foreground/90">{visible(m.body)}</p>
+          <Body text={visible(m.body)} />
           {replies > 0 && onOpenThread && (
             <button type="button" onClick={() => onOpenThread(m.id)}
                     className="mt-1 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-primary hover:underline">
@@ -103,3 +103,23 @@ const MessageRow = memo(function MessageRow({ row: { message: m, head }, parent,
     </article>
   )
 })
+
+// A long message shows its first lines until you ask for the rest, so one paste can't fill the screen.
+const LONG_CHARS = 900
+const LONG_LINES = 12
+
+function Body({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > LONG_CHARS || text.split('\n').length > LONG_LINES
+  return (
+    <>
+      <p className={cn('leading-6 break-words whitespace-pre-wrap text-foreground/90', long && !open && 'line-clamp-[8]')}>{text}</p>
+      {long && (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+                className="mt-0.5 text-xs font-medium text-primary hover:underline">
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
+  )
+}

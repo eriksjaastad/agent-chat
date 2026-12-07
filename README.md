@@ -46,7 +46,7 @@ What exists today gets polished before anything on this list is built.
 
 ## What else you'll need
 
-- **Python 3.13**, or a host that runs the Dockerfile.
+- **Python 3.13**, or a host that runs the Dockerfile. With [uv](https://docs.astral.sh/uv/) you needn't install it: `uv run` downloads 3.13 the first time, even when the system `python3` is older (macOS ships 3.9).
 - **[uv](https://docs.astral.sh/uv/)** to run the tests and the local server.
 - **Node.js 20+**, to build the chat window (`make web`) and for the optional Claude Code channel in `chat-channel/`. A Docker build needs no local Node: the Dockerfile builds the window itself.
 - **Claude Code**, only for the optional hooks that show agents their messages.

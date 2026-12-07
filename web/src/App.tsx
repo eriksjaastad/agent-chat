@@ -40,7 +40,8 @@ export default function App() {
       .finally(() => setChecking(false))
   }, [])
 
-  const signOut = useCallback(() => { forgetKey(); setSession(null); toast.dismiss(POLL_TOAST) }, [])
+  // Signing out leaves nothing of this session in the tab: the key and the open conversation go.
+  const signOut = useCallback(() => { forgetKey(); sessionStorage.clear(); setSession(null); toast.dismiss(POLL_TOAST) }, [])
 
   if (checking) return <div className="min-h-svh bg-rail" />
   return (
@@ -55,7 +56,9 @@ export default function App() {
 
 function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [messages, setMessages] = useState<Message[]>([])
-  const [selected, setSelected] = useState<string | null>(null)
+  // The open conversation survives a reload of this tab.
+  const openKey = `agent-chat-open:${session.identity}`
+  const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem(openKey))
   const [threadRoot, setThreadRoot] = useState<number | null>(null)
   const [seen, setSeen] = useState<Seen>(() => loadSeen(session.identity))
   const [since, setSince] = useState<string | null>(null)
@@ -70,10 +73,11 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
         // The first poll fixes the unread baseline at the newest message, in server time.
         setSince((cur) => cur ?? firstSeen(session.identity, rows.at(-1)?.ts ?? ''))
         // Until you pick one, the conversation with the newest message opens, and stays open.
+        // A conversation restored after a reload but no longer loaded falls back the same way.
         setSelected((cur) => {
-          if (cur !== null) return cur
-          const first = conversations(rows, session.identity)[0]
-          return first ? convKey(first) : null
+          const convs = conversations(rows, session.identity)
+          if (cur !== null && convs.some((c) => convKey(c) === cur)) return cur
+          return convs[0] ? convKey(convs[0]) : null
         })
         toast.dismiss(POLL_TOAST)
       })
@@ -114,6 +118,8 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
     setMessages((cur) => (cur.some((m) => m.id === row.id) ? cur : [...cur, row])), [])
   const target = current ? (current.kind === 'room' ? `room:${current.id}` : current.id) : ''
 
+  useEffect(() => { if (selected) sessionStorage.setItem(openKey, selected) }, [openKey, selected])
+
   const select = (key: string) => {
     setSeen(marks)
     setSelected(key)
@@ -121,8 +127,8 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
   }
 
   return (
-    <div className="flex h-svh overflow-hidden">
-      <aside aria-label="Workspace" className="flex w-[72px] shrink-0 flex-col items-center gap-2 bg-rail py-3">
+    <div className="relative flex h-svh overflow-hidden">
+      <aside aria-label="Workspace" className="hidden w-[72px] shrink-0 flex-col items-center gap-2 bg-rail py-3 lg:flex">
         <div className="grid size-12 place-items-center rounded-2xl bg-primary text-primary-foreground" title="Agent Chat">
           <MessagesSquare className="size-6" />
         </div>
