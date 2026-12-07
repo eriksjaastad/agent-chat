@@ -199,8 +199,10 @@ def test_metadata_nested_past_any_parser_limit_gets_400_not_500(client):
     assert r.status_code == 400
 
 
-def test_the_web_page_loads_without_a_key_and_the_api_still_needs_one(client):
+def test_the_root_sends_browsers_to_the_window_and_the_api_still_needs_a_key(client):
     page = client.get("/")
-    assert page.status_code == 200 and b"X-API-Key" in page.data and b"location.hash" in page.data
+    assert page.status_code == 302 and page.headers["Location"] == "/app/"
+    # an old ?key= link is not carried into the new address
+    assert client.get("/?key=k-alice").headers["Location"] == "/app/"
     assert client.get("/messages").status_code == 401
     assert client.get("/messages", headers={"X-API-Key": KEYS["alice"]}).status_code == 200

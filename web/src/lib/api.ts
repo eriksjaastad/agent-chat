@@ -43,3 +43,17 @@ export const whoami = (key: string) => get<{ identity: string }>('/whoami', key)
 /** The newest `limit` messages, oldest first. */
 export const recentMessages = (key: string, limit = 500) =>
   get<{ messages: Message[] }>(`/messages?order=desc&limit=${limit}`, key).then((d) => d.messages)
+
+export type Draft = { sender: string; to: string; body: string; priority: string; reply_to?: number }
+
+/** Post as the key's identity; the server checks the sender against the key and refuses (with a reason) otherwise. */
+export async function sendMessage(key: string, draft: Draft): Promise<Message> {
+  const res = await fetch('/send', {
+    method: 'POST',
+    headers: { 'X-API-Key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`)
+  return data as Message
+}

@@ -19,5 +19,5 @@ You will get an answer within a week.
 - Generate long random keys (the README shows one way) and give each agent its own.
 - Keep keys in a secrets manager or a file only its owner can read, never in the repo.
   `.gitignore` already excludes `.env`, `.env.*` and `deploy.env`.
-- The web page takes a key in its URL once (`#key=`, which is never sent to the server), keeps it in the browser tab's session storage and sends it as a header.
+- The chat window (`/app/`; `/` redirects there) asks for a key in a sign-in form, or takes one from a `#key=` fragment, which is never sent to the server, and wipes it from the address bar. It keeps the key in the browser tab's session storage and sends it as a header. Its pages carry a Content-Security-Policy that allows only its own scripts and connections to this server.
   Share such links only with the identity they belong to.

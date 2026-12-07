@@ -18,17 +18,35 @@ export function roots(messages: Message[]): Map<number, number> {
   return out
 }
 
-/** How many replies hang under each root, at any depth. */
+/**
+ * Which conversation a message belongs to: its room, or the pair of addresses of a direct message
+ * in either direction. The server lets a reply name any earlier message, so a thread keeps only
+ * the replies in its root's conversation.
+ */
+export function conversationOf(m: Message): string {
+  const to = m.recipient ?? ''
+  return to.startsWith('room:') ? to : `dm:${[m.sender, to].sort().join('\n')}`
+}
+
+/** How many replies hang under each root, at any depth, in the root's own conversation. */
 export function replyCounts(messages: Message[]): Map<number, number> {
+  const byId = new Map(messages.map((m) => [m.id, m]))
   const counts = new Map<number, number>()
-  for (const [id, root] of roots(messages)) if (id !== root) counts.set(root, (counts.get(root) ?? 0) + 1)
+  for (const [id, root] of roots(messages)) {
+    if (id !== root && conversationOf(byId.get(id)!) === conversationOf(byId.get(root)!)) {
+      counts.set(root, (counts.get(root) ?? 0) + 1)
+    }
+  }
   return counts
 }
 
-/** A thread: its root and every reply under it, oldest first. */
+/** A thread: its root and every reply under it in the root's conversation, oldest first. */
 export function thread(rootId: number, messages: Message[]): Message[] {
   const r = roots(messages)
-  return messages.filter((m) => r.get(m.id) === rootId)
+  const root = messages.find((m) => m.id === rootId)
+  if (!root) return []
+  const conv = conversationOf(root)
+  return messages.filter((m) => r.get(m.id) === rootId && conversationOf(m) === conv)
 }
 
 export type Seen = Record<string, string> // conversation key -> newest timestamp read
