@@ -224,6 +224,24 @@ test('a reload keeps the conversation you had open', async ({ page, request }) =
   await expect(page.getByRole('log', { name: 'Messages in webshop' })).toBeVisible()
 })
 
+test('a reload keeps the open thread panel, and a root no longer loaded opens nothing', async ({ page, request }) => {
+  const root = await (await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:kept', body: 'Keep this thread open' })).json()
+  await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:kept', body: 'still open after reload', reply_to: root.id })
+  await page.goto('/app/#key=k-alice')
+  await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'kept' }).click()
+  await page.getByRole('log', { name: 'Messages in #kept' }).getByRole('button', { name: '1 reply' }).click()
+  const panel = page.getByRole('complementary', { name: 'Thread' })
+  await expect(panel.locator('p', { hasText: 'still open after reload' })).toBeVisible()
+  await page.reload()
+  await expect(panel.locator('p', { hasText: 'still open after reload' })).toBeVisible()
+
+  await page.evaluate(() => sessionStorage.setItem('agent-chat-thread:alice', '999999'))
+  await page.reload()
+  await expect(page.getByRole('log', { name: 'Messages in #kept' })).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('agent-chat-thread:alice'))).toBeNull()
+})
+
 test('a long message is clamped until you ask for the rest', async ({ page, request }) => {
   const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1} of a long paste`).join('\n')
   await post(request, 'k-webshop', { sender: 'webshop', recipient: 'room:paste', body: long })

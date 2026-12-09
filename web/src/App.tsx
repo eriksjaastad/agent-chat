@@ -59,7 +59,9 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
   // The open conversation survives a reload of this tab.
   const openKey = `agent-chat-open:${session.identity}`
   const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem(openKey))
-  const [threadRoot, setThreadRoot] = useState<number | null>(null)
+  // So does an open thread panel, while its root is still loaded.
+  const threadKey = `agent-chat-thread:${session.identity}`
+  const [threadRoot, setThreadRoot] = useState<number | null>(() => Number(sessionStorage.getItem(threadKey)) || null)
   const [seen, setSeen] = useState<Seen>(() => loadSeen(session.identity))
   const [since, setSince] = useState<string | null>(null)
 
@@ -79,6 +81,7 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
           if (cur !== null && convs.some((c) => convKey(c) === cur)) return cur
           return convs[0] ? convKey(convs[0]) : null
         })
+        setThreadRoot((cur) => (cur !== null && rows.some((m) => m.id === cur) ? cur : null))
         toast.dismiss(POLL_TOAST)
       })
       .catch((err) => {
@@ -119,6 +122,10 @@ function Workspace({ session, onSignOut }: { session: Session; onSignOut: () => 
   const target = current ? (current.kind === 'room' ? `room:${current.id}` : current.id) : ''
 
   useEffect(() => { if (selected) sessionStorage.setItem(openKey, selected) }, [openKey, selected])
+  useEffect(() => {
+    if (threadRoot === null) sessionStorage.removeItem(threadKey)
+    else sessionStorage.setItem(threadKey, String(threadRoot))
+  }, [threadKey, threadRoot])
 
   const select = (key: string) => {
     setSeen(marks)
