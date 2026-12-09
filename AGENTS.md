@@ -14,7 +14,7 @@ Notes for coding agents (and people) working on this repo. README.md says what t
 
 ## Rules
 
-- **Run `make test` before every commit.** It runs pytest and the chat-channel node tests offline, with no secrets.
+- **Run `make test` before every commit.** It runs pytest, the chat-channel node tests, and the chat window's vitest and Playwright tests against a local server, with no secrets; `npm ci` and `playwright install` may download on a fresh checkout.
 - **A key posts only as its own identity.** Any change to `may_post_as`, `caller_identity` or `/send` needs tests for both a refused and an allowed post.
 - **Database changes are additive** (`CREATE ... IF NOT EXISTS`, `ADD COLUMN`). `init_db()` runs on every boot, even for a revision that gets no traffic yet.
 - **No personal names, hosts, URLs or keys in the repo.** Deployment values go in `deploy.env` (gitignored); keys go in a secrets manager.
