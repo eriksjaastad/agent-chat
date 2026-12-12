@@ -4,8 +4,10 @@ Claude Code runs it through check_chat.sh on UserPromptSubmit (install-hooks.sh
 wires it). It prints new messages as hook JSON, so Claude reads them as
 context before it answers.
 
-Address: the project Claude Code was started in. CLAUDE_PROJECT_DIR is fixed
-for the session, so a `cd` can't change who it speaks for. It is mapped by
+Address: the project the session was started in. Claude Code fixes
+CLAUDE_PROJECT_DIR for the session, so a `cd` can't change who it speaks for;
+Codex, which runs the same hook on UserPromptSubmit, passes the session's cwd
+on stdin instead (its hook command sets AGENT_CHAT_AGENT=codex). It is mapped by
 identity.address_for(). With no project, it falls back to AGENT_CHAT_SENDER,
 and with neither it does nothing.
 
@@ -145,21 +147,40 @@ def advance(path, ts):
         write(path, ts)
 
 
-def is_user_prompt_submit(raw):
-    """True only if raw is one strict JSON object naming UserPromptSubmit.
+def hook_payload(raw):
+    """The hook's stdin as a dict, or {} unless it is one strict JSON object.
 
     Strict UTF-8 (a BOM fails), one whole document, no NaN or Infinity.
-    Anything else, including JSON nested too deep to parse, answers in the
-    PreToolUse shape.
     """
     def reject(constant):
         raise ValueError(constant)
 
     try:
         payload = json.loads(raw.decode("utf-8"), parse_constant=reject)
-    except (ValueError, RecursionError):  # governance: allow-silent SF002: anything that is not the strict object means PreToolUse, by contract
-        return False
-    return isinstance(payload, dict) and payload.get("hook_event_name") == "UserPromptSubmit"
+    except (ValueError, RecursionError):  # governance: allow-silent SF002: anything that is not the strict object is treated as no payload, by contract
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def is_user_prompt_submit(raw):
+    """True only if raw is one strict JSON object naming UserPromptSubmit.
+
+    Anything else, including JSON nested too deep to parse, answers in the
+    PreToolUse shape.
+    """
+    return hook_payload(raw).get("hook_event_name") == "UserPromptSubmit"
+
+
+def project_dir(payload):
+    """The directory the session was started in.
+
+    Claude Code fixes CLAUDE_PROJECT_DIR for the session. Codex sets no such
+    variable, but hands every hook the session's cwd on stdin.
+    """
+    # governance: allow-silent SF003: no project dir falls back to the payload's cwd, then to AGENT_CHAT_SENDER
+    claude = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    cwd = payload.get("cwd")
+    return claude or (cwd if isinstance(cwd, str) else "")
 
 
 def render(messages):
@@ -229,10 +250,10 @@ def main():
         raw = b"" if sys.stdin.isatty() else sys.stdin.buffer.read()
         # Decided before polling: once poll() has moved the cursor, a failure
         # here would lose the messages it fetched.
-        user_prompt_submit = is_user_prompt_submit(raw)
-        # governance: allow-silent SF003: no project dir falls back to AGENT_CHAT_SENDER on the next line
-        project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "")
-        address = (identity.address_for(project_dir) if project_dir else None) or identity.configured_sender()
+        payload = hook_payload(raw)
+        user_prompt_submit = payload.get("hook_event_name") == "UserPromptSubmit"
+        start = project_dir(payload)
+        address = (identity.address_for(start) if start else None) or identity.configured_sender()
         if not address:
             return
         # governance: allow-silent SF003: an empty URL is recorded in the drop log on the next line

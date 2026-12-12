@@ -149,6 +149,31 @@ class TestAddress:
         hook(server)
         assert server.query()["for"] == "demo+codex"
 
+    def test_codex_takes_the_project_from_the_payload_cwd(self, hook, monkeypatch, tmp_path):
+        # Codex sets no CLAUDE_PROJECT_DIR; it passes the session's cwd on stdin.
+        monkeypatch.delenv("CLAUDE_PROJECT_DIR")
+        monkeypatch.setenv("AGENT_CHAT_AGENT", "codex")
+        codex = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hi", "session_id": "s",
+                            "cwd": str(tmp_path / "projects" / "demo"), "turn_id": "t"}).encode()
+        server = Server([msg(1, "bob", "demo+codex", body="ping")])
+        out = json.loads(hook(server, stdin=codex))["hookSpecificOutput"]
+        assert server.query()["for"] == "demo+codex"
+        assert out["hookEventName"] == "UserPromptSubmit" and "ping" in out["additionalContext"]
+
+    def test_claude_project_dir_wins_over_the_payload_cwd(self, hook, tmp_path):
+        other = json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(tmp_path / "elsewhere")}).encode()
+        server = Server()
+        hook(server, stdin=other)
+        assert server.query()["for"] == "demo"
+
+    @pytest.mark.parametrize("cwd", [None, 7, ["x"]])
+    def test_a_cwd_that_is_not_text_is_ignored(self, hook, monkeypatch, cwd):
+        monkeypatch.delenv("CLAUDE_PROJECT_DIR")
+        monkeypatch.setenv("AGENT_CHAT_SENDER", "mini-claude")
+        server = Server()
+        hook(server, stdin=json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": cwd}).encode())
+        assert server.query()["for"] == "mini-claude"
+
     def test_outside_a_project_uses_the_configured_sender(self, hook, monkeypatch, tmp_path):
         monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "elsewhere"))
         monkeypatch.setenv("AGENT_CHAT_SENDER", "mini-claude")
