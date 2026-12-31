@@ -42,9 +42,10 @@ export function humanOf(env) {
   return value ? value.toLowerCase() : null
 }
 
-// The same @mention rule as chat.py's MENTION, for posts stored without mention metadata
-// (the web composer and direct API posts send none).
-const MENTION = /(?<![\w@.-])@([A-Za-z0-9][A-Za-z0-9_-]*)/g
+// The same @mention rule as chat.py's MENTION and mentions(), for posts stored without
+// mention metadata (the web composer and direct API posts send none). Python's \w is
+// Unicode (letters, digits, _), so `josé@example.com` is no mention there and none here.
+const MENTION = /(?<![\p{L}\p{N}_@.-])@([A-Za-z0-9][A-Za-z0-9_-]*)/gu
 
 /** `me@laptop` -> `me`; mentions are stored as bare lowercase names. */
 const bare = (address) => String(address).split('@')[0].toLowerCase()
@@ -56,8 +57,8 @@ export function mentionsOf(m) {
     try { meta = JSON.parse(meta) } catch { meta = null }
   }
   const listed = Array.isArray(meta?.mentions) ? meta.mentions.map((x) => String(x)) : []
-  const written = [...String(m.body ?? '').matchAll(MENTION)].map((x) => x[1])
-  return [...new Set([...listed, ...written].map((x) => x.toLowerCase()))]
+  const written = [...String(m.body ?? '').matchAll(MENTION)].map((x) => x[1].toLowerCase().replace(/[-_]+$/, ''))
+  return [...new Set([...listed, ...written].map((x) => x.toLowerCase()))].filter(Boolean)
 }
 
 /**

@@ -40,6 +40,10 @@ test('a post with no mention metadata (web composer, direct API) is read from it
   assert.equal(classify(raw(3, 'lead', 'hi @other'), 'me', 'room', 'lead'), null) // for someone else
   assert.equal(classify(raw(4, 'saga', 'mail me@example.com'), 'me', 'room', 'lead'), null) // an email is no mention
   assert.equal(classify(raw(5, 'saga', 'no one in particular'), 'me', 'room', 'lead'), null)
+  assert.equal(classify(raw(7, 'saga', '@me-- are you in?'), 'me', 'room', 'lead'), 'mention') // trailing - and _ dropped, as chat.py does
+  assert.equal(classify(raw(8, 'saga', '@me_ ok'), 'me', 'room', 'lead'), 'mention')
+  assert.equal(classify(raw(9, 'lead', 'write josé@me.com, everyone'), 'me', 'room', 'lead'), 'room') // an accented email is no mention
+  assert.equal(classify(raw(10, 'lead', 'ask 名@me'), 'me', 'room', 'lead'), 'room')
   assert.equal(classify(raw(6, 'lead', 'everyone?'), 'me', 'room', 'lead'), 'room')
 })
 
