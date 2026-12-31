@@ -28,36 +28,53 @@ export function inert(text, multiline = false) {
     .replace(/<(?=\/?\s*channel)/gi, '\\u003c')
 }
 
-// The one sender whose untargeted room post wakes every tab.
-const ERIK = 'erik'
+// A human's address: a bare name, the same rule as identity.human_address().
+const HUMAN_NAME = /^[A-Za-z0-9._-]*$/
+
+/**
+ * The person whose untargeted room post wakes every tab: AGENT_CHAT_HUMAN from `env`,
+ * lowercased, or null when unset or empty (then no untargeted post wakes a tab).
+ * Throws on a value that is not a bare name; the value is not echoed.
+ */
+export function humanOf(env) {
+  const value = String(env.AGENT_CHAT_HUMAN ?? '').trim()
+  if (!HUMAN_NAME.test(value)) throw new Error("AGENT_CHAT_HUMAN must be a bare name: letters, digits, '.', '_', '-'")
+  return value ? value.toLowerCase() : null
+}
+
+// The same @mention rule as chat.py's MENTION, for posts stored without mention metadata
+// (the web composer and direct API posts send none).
+const MENTION = /(?<![\w@.-])@([A-Za-z0-9][A-Za-z0-9_-]*)/g
 
 /** `me@laptop` -> `me`; mentions are stored as bare lowercase names. */
 const bare = (address) => String(address).split('@')[0].toLowerCase()
 
-/** Mentions of a stored room post: metadata (object or JSON string), else none. */
+/** Mentions of a stored room post: its metadata list (object or JSON string) plus any @name in its body. */
 export function mentionsOf(m) {
   let meta = m.metadata
   if (typeof meta === 'string') {
     try { meta = JSON.parse(meta) } catch { meta = null }
   }
-  return Array.isArray(meta?.mentions) ? meta.mentions.map((x) => String(x).toLowerCase()) : []
+  const listed = Array.isArray(meta?.mentions) ? meta.mentions.map((x) => String(x)) : []
+  const written = [...String(m.body ?? '').matchAll(MENTION)].map((x) => x[1])
+  return [...new Set([...listed, ...written].map((x) => x.toLowerCase()))]
 }
 
 /**
  * What a message means for `me`: 'dm', 'room' (for everyone), 'mention' (@me), or null.
  * `source` says where it was fetched: 'inbox' or 'room'. Own posts, broadcasts, other
  * rooms, room posts that only @mention someone else, and untargeted room posts from
- * anyone but Erik are null.
+ * anyone but `human` (humanOf) are null.
  */
-export function classify(m, me, source) {
+export function classify(m, me, source, human = null) {
   if (bare(m.sender ?? '') === bare(me)) return null
   const recipient = m.recipient ?? ''
   if (source === 'inbox') return recipient && !recipient.startsWith('room:') ? 'dm' : null
   if (!ROOMS.some((r) => recipient === `room:${r}`)) return null
   const mentions = mentionsOf(m)
-  // Only Erik's untargeted post is for every tab; an agent's would let two tabs answer
-  // each other in a loop (#9574). Hermes and Saga follow the same rule.
-  if (mentions.length === 0) return bare(m.sender ?? '') === ERIK ? 'room' : null
+  // Only the human's untargeted post is for every tab; an agent's would let two tabs
+  // answer each other in a loop (#9574). Hermes and Saga follow the same rule.
+  if (mentions.length === 0) return human && bare(m.sender ?? '') === human ? 'room' : null
   return mentions.includes(bare(me)) ? 'mention' : null
 }
 
@@ -66,7 +83,7 @@ export function classify(m, me, source) {
  * and are not in `delivered` yet. Delivery is by time, not by a first read, so a failed
  * poll or push loses nothing: the caller adds an id to `delivered` only after its push.
  */
-export function newEvents({ inbox, room, me, delivered, startMs }) {
+export function newEvents({ inbox, room, me, delivered, startMs, human = null }) {
   const tagged = [
     ...inbox.map((m) => ({ m, source: 'inbox' })),
     ...room.map((m) => ({ m, source: 'room' })),
@@ -74,7 +91,7 @@ export function newEvents({ inbox, room, me, delivered, startMs }) {
     .sort((a, b) => a.m.id - b.m.id)
   const events = []
   for (const { m, source } of tagged) {
-    const kind = classify(m, me, source)
+    const kind = classify(m, me, source, human)
     if (kind) events.push({ m, kind })
   }
   return events

@@ -40,7 +40,7 @@ function start(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'board-chat-'))
   const presence = join(dir, 'presence')
   const child = spawn('node', [SERVER], {
-    env: { ...process.env, BOARD_CHAT_CLI: fakeCli(dir), BOARD_CHAT_PRESENCE_DIR: presence, BOARD_CHAT: '1', BOARD_CHAT_POLL_MS: '100', ...env },
+    env: { ...process.env, BOARD_CHAT_CLI: fakeCli(dir), BOARD_CHAT_PRESENCE_DIR: presence, BOARD_CHAT: '1', BOARD_CHAT_POLL_MS: '100', AGENT_CHAT_HUMAN: 'lead', ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const lines = []
@@ -93,7 +93,7 @@ test('handshake declares the channel; self-test goes live on chat_ready; DM beco
     assert.equal(s.events().filter((e) => e.meta.kind === 'dm').length, 1) // pushed once
 
     const post = (id, sender) => ({ id, sender, recipient: 'room:chat', body: 'hi', metadata: '{"mentions": []}', ts: new Date().toISOString() })
-    s.write('room.json', { messages: [post(2, 'alice'), post(3, 'erik')] }) // an agent's untargeted post wakes no tab (#9574)
+    s.write('room.json', { messages: [post(2, 'alice'), post(3, 'lead')] }) // an agent's untargeted post wakes no tab (#9574)
     await until(() => s.events().find((e) => e.meta.kind === 'room'))
     await sleep(400)
     assert.deepEqual(s.events().filter((e) => e.meta.kind === 'room').map((e) => e.meta.msg_id), ['3'])
@@ -198,6 +198,33 @@ test('no identity: status error, own presence file name, no self-test, no events
     await sleep(300)
     assert.equal(s.events().length, 0)
     assert.equal(existsSync(join(s.presence, `me-${s.child.pid}.json`)), false)
+  } finally { s.child.kill() }
+})
+
+test('a bad AGENT_CHAT_HUMAN: status error, no events', async () => {
+  const s = start({ AGENT_CHAT_HUMAN: 'lead@laptop' })
+  try {
+    await s.init()
+    await until(() => s.status('no-identity') === 'error')
+    await sleep(300)
+    assert.equal(s.events().length, 0)
+  } finally { s.child.kill() }
+})
+
+test('no AGENT_CHAT_HUMAN: an untargeted post wakes nothing, a body @mention with no metadata still does', async () => {
+  const s = start({ AGENT_CHAT_HUMAN: '' })
+  try {
+    await s.init()
+    await s.tool('chat_ready')
+    await until(() => s.status() === 'live')
+    const ts = () => new Date().toISOString()
+    s.write('room.json', { messages: [
+      { id: 2, sender: 'lead', recipient: 'room:chat', body: 'anyone?', metadata: '{"mentions": []}', ts: ts() },
+      { id: 3, sender: 'alice', recipient: 'room:chat', body: 'hi @me', ts: ts() }, // the web composer sends no metadata
+    ] })
+    await until(() => s.events().find((e) => e.meta.kind === 'room'))
+    await sleep(400)
+    assert.deepEqual(s.events().filter((e) => e.meta.kind === 'room').map((e) => e.meta.msg_id), ['3'])
   } finally { s.child.kill() }
 })
 
