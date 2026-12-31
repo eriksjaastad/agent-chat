@@ -122,7 +122,7 @@ const TOOLS = [
   { name: 'chat_ready', description: 'Confirm that channel events reach this session (answers the self-test).', inputSchema: { type: 'object', properties: {} } },
   {
     name: 'chat_reply',
-    description: 'Reply to a chat message: a room post gets a room reply, a direct message gets a direct reply.',
+    description: 'Reply to a chat message: a room post gets a room reply threaded under it, a direct message gets a direct reply.',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, msg_id: { type: 'string' } }, required: ['text', 'msg_id'] },
   },
   {
@@ -153,7 +153,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async ({ params: { name, arguments:
     if (name === 'chat_reply') {
       const target = known.get(String(args.msg_id))
       if (!target) return reply(`unknown msg_id ${args.msg_id}: reply only to a message that arrived as a channel event`, true)
-      const dest = target.kind === 'dm' ? ['--to', target.sender] : ['--room', target.room]
+      // A room reply threads under the post it answers, like a Discord reply (#9574).
+      const dest = target.kind === 'dm' ? ['--to', target.sender] : ['--room', target.room, '--reply-to', String(args.msg_id)]
       const out = await chat('send', ...dest, '--', String(args.text)) // text is an operand, never an option
       pending = onReply(pending, args.msg_id, Date.now())
       writePresence()

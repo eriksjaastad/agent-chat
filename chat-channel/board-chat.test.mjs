@@ -92,11 +92,14 @@ test('handshake declares the channel; self-test goes live on chat_ready; DM beco
     await sleep(400)
     assert.equal(s.events().filter((e) => e.meta.kind === 'dm').length, 1) // pushed once
 
-    s.write('room.json', { messages: [{ id: 2, sender: 'alice', recipient: 'room:chat', body: 'hi', metadata: '{"mentions": []}', ts: new Date().toISOString() }] })
+    const post = (id, sender) => ({ id, sender, recipient: 'room:chat', body: 'hi', metadata: '{"mentions": []}', ts: new Date().toISOString() })
+    s.write('room.json', { messages: [post(2, 'alice'), post(3, 'erik')] }) // an agent's untargeted post wakes no tab (#9574)
     await until(() => s.events().find((e) => e.meta.kind === 'room'))
+    await sleep(400)
+    assert.deepEqual(s.events().filter((e) => e.meta.kind === 'room').map((e) => e.meta.msg_id), ['3'])
     await s.tool('chat_reply', { text: 'ok dm', msg_id: '1' })
-    await s.tool('chat_reply', { text: 'ok room', msg_id: '2' })
-    assert.deepEqual(s.sent(), [['send', '--to', 'bob', '--', 'ok dm'], ['send', '--room', 'chat', '--', 'ok room']])
+    await s.tool('chat_reply', { text: 'ok room', msg_id: '3' })
+    assert.deepEqual(s.sent(), [['send', '--to', 'bob', '--', 'ok dm'], ['send', '--room', 'chat', '--reply-to', '3', '--', 'ok room']])
   } finally { s.child.kill() }
 })
 
@@ -266,6 +269,6 @@ test('chat-test: a post there wakes the tab and the reply goes back to chat-test
     const ev = await until(() => s.events().find((e) => e.meta.msg_id === '7'))
     assert.deepEqual(ev.meta, { sender: 'dialogue-test', msg_id: '7', kind: 'room', room: 'chat-test' })
     await s.tool('chat_reply', { text: '5', msg_id: '7' })
-    assert.deepEqual(s.sent(), [['send', '--room', 'chat-test', '--', '5']])
+    assert.deepEqual(s.sent(), [['send', '--room', 'chat-test', '--reply-to', '7', '--', '5']])
   } finally { s.child.kill() }
 })

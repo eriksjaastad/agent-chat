@@ -28,6 +28,9 @@ export function inert(text, multiline = false) {
     .replace(/<(?=\/?\s*channel)/gi, '\\u003c')
 }
 
+// The one sender whose untargeted room post wakes every tab.
+const ERIK = 'erik'
+
 /** `me@laptop` -> `me`; mentions are stored as bare lowercase names. */
 const bare = (address) => String(address).split('@')[0].toLowerCase()
 
@@ -43,7 +46,8 @@ export function mentionsOf(m) {
 /**
  * What a message means for `me`: 'dm', 'room' (for everyone), 'mention' (@me), or null.
  * `source` says where it was fetched: 'inbox' or 'room'. Own posts, broadcasts, other
- * rooms, and room posts that only @mention someone else are null.
+ * rooms, room posts that only @mention someone else, and untargeted room posts from
+ * anyone but Erik are null.
  */
 export function classify(m, me, source) {
   if (bare(m.sender ?? '') === bare(me)) return null
@@ -51,7 +55,9 @@ export function classify(m, me, source) {
   if (source === 'inbox') return recipient && !recipient.startsWith('room:') ? 'dm' : null
   if (!ROOMS.some((r) => recipient === `room:${r}`)) return null
   const mentions = mentionsOf(m)
-  if (mentions.length === 0) return 'room'
+  // Only Erik's untargeted post is for every tab; an agent's would let two tabs answer
+  // each other in a loop (#9574). Hermes and Saga follow the same rule.
+  if (mentions.length === 0) return bare(m.sender ?? '') === ERIK ? 'room' : null
   return mentions.includes(bare(me)) ? 'mention' : null
 }
 
