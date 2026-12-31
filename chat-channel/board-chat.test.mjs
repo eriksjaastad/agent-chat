@@ -40,7 +40,7 @@ function start(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'board-chat-'))
   const presence = join(dir, 'presence')
   const child = spawn('node', [SERVER], {
-    env: { ...process.env, BOARD_CHAT_CLI: fakeCli(dir), BOARD_CHAT_PRESENCE_DIR: presence, BOARD_CHAT: '1', BOARD_CHAT_POLL_MS: '100', ...env },
+    env: { ...process.env, BOARD_CHAT_CLI: fakeCli(dir), BOARD_CHAT_PRESENCE_DIR: presence, BOARD_CHAT: '1', BOARD_CHAT_POLL_MS: '100', AGENT_CHAT_HUMAN: 'lead', ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const lines = []
@@ -92,11 +92,14 @@ test('handshake declares the channel; self-test goes live on chat_ready; DM beco
     await sleep(400)
     assert.equal(s.events().filter((e) => e.meta.kind === 'dm').length, 1) // pushed once
 
-    s.write('room.json', { messages: [{ id: 2, sender: 'alice', recipient: 'room:chat', body: 'hi', metadata: '{"mentions": []}', ts: new Date().toISOString() }] })
+    const post = (id, sender) => ({ id, sender, recipient: 'room:chat', body: 'hi', metadata: '{"mentions": []}', ts: new Date().toISOString() })
+    s.write('room.json', { messages: [post(2, 'alice'), post(3, 'lead')] }) // an agent's untargeted post wakes no tab (#9574)
     await until(() => s.events().find((e) => e.meta.kind === 'room'))
+    await sleep(400)
+    assert.deepEqual(s.events().filter((e) => e.meta.kind === 'room').map((e) => e.meta.msg_id), ['3'])
     await s.tool('chat_reply', { text: 'ok dm', msg_id: '1' })
-    await s.tool('chat_reply', { text: 'ok room', msg_id: '2' })
-    assert.deepEqual(s.sent(), [['send', '--to', 'bob', '--', 'ok dm'], ['send', '--room', 'chat', '--', 'ok room']])
+    await s.tool('chat_reply', { text: 'ok room', msg_id: '3' })
+    assert.deepEqual(s.sent(), [['send', '--to', 'bob', '--', 'ok dm'], ['send', '--room', 'chat', '--reply-to', '3', '--', 'ok room']])
   } finally { s.child.kill() }
 })
 
@@ -198,6 +201,33 @@ test('no identity: status error, own presence file name, no self-test, no events
   } finally { s.child.kill() }
 })
 
+test('a bad AGENT_CHAT_HUMAN: status error, no events', async () => {
+  const s = start({ AGENT_CHAT_HUMAN: 'lead@laptop' })
+  try {
+    await s.init()
+    await until(() => s.status('no-identity') === 'error')
+    await sleep(300)
+    assert.equal(s.events().length, 0)
+  } finally { s.child.kill() }
+})
+
+test('no AGENT_CHAT_HUMAN: an untargeted post wakes nothing, a body @mention with no metadata still does', async () => {
+  const s = start({ AGENT_CHAT_HUMAN: '' })
+  try {
+    await s.init()
+    await s.tool('chat_ready')
+    await until(() => s.status() === 'live')
+    const ts = () => new Date().toISOString()
+    s.write('room.json', { messages: [
+      { id: 2, sender: 'lead', recipient: 'room:chat', body: 'anyone?', metadata: '{"mentions": []}', ts: ts() },
+      { id: 3, sender: 'alice', recipient: 'room:chat', body: 'hi @me', ts: ts() }, // the web composer sends no metadata
+    ] })
+    await until(() => s.events().find((e) => e.meta.kind === 'room'))
+    await sleep(400)
+    assert.deepEqual(s.events().filter((e) => e.meta.kind === 'room').map((e) => e.meta.msg_id), ['3'])
+  } finally { s.child.kill() }
+})
+
 test('a plain tab (BOARD_CHAT unset) stays idle: no presence, no events, no tools', async () => {
   const s = start({ BOARD_CHAT: '' })
   try {
@@ -266,6 +296,6 @@ test('chat-test: a post there wakes the tab and the reply goes back to chat-test
     const ev = await until(() => s.events().find((e) => e.meta.msg_id === '7'))
     assert.deepEqual(ev.meta, { sender: 'dialogue-test', msg_id: '7', kind: 'room', room: 'chat-test' })
     await s.tool('chat_reply', { text: '5', msg_id: '7' })
-    assert.deepEqual(s.sent(), [['send', '--room', 'chat-test', '--', '5']])
+    assert.deepEqual(s.sent(), [['send', '--room', 'chat-test', '--reply-to', '7', '--', '5']])
   } finally { s.child.kill() }
 })

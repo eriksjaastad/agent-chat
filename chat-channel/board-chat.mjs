@@ -19,7 +19,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
-  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, fetchForward, inert, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
+  ROOM, ROOMS, REPLY_MS, SELFTEST_MS, addPending, fetchForward, humanOf, inert, needsReply, newEvents, newestTs, onReply, shouldSweep, statusOf,
 } from './logic.mjs'
 
 const run = promisify(execFile)
@@ -44,6 +44,7 @@ async function chat(...args) {
 }
 
 let me = 'unknown'
+let human = null
 let phase = 'selftest' // selftest | live | no-channel
 let failures = 0
 let pending = new Map()
@@ -57,11 +58,12 @@ if (!enabled) {
   log('BOARD_CHAT is not 1: this is not a claudechat tab, staying idle (no presence, no polling)')
 } else {
   try {
+    human = humanOf(process.env) // only this person's untargeted room post wakes the tab
     me = JSON.parse(await chat('whoami', '--json')).address
   } catch (err) {
     identityOk = false
     failures = Infinity
-    log(`whoami failed, status error, no events: ${err.message}`)
+    log(`identity failed (whoami or AGENT_CHAT_HUMAN), status error, no events: ${err.message}`)
   }
 }
 const presenceFile = join(presenceDir, `${identityOk ? me : 'no-identity'}-${process.pid}.json`)
@@ -122,7 +124,7 @@ const TOOLS = [
   { name: 'chat_ready', description: 'Confirm that channel events reach this session (answers the self-test).', inputSchema: { type: 'object', properties: {} } },
   {
     name: 'chat_reply',
-    description: 'Reply to a chat message: a room post gets a room reply, a direct message gets a direct reply.',
+    description: 'Reply to a chat message: a room post gets a room reply threaded under it, a direct message gets a direct reply.',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, msg_id: { type: 'string' } }, required: ['text', 'msg_id'] },
   },
   {
@@ -153,7 +155,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async ({ params: { name, arguments:
     if (name === 'chat_reply') {
       const target = known.get(String(args.msg_id))
       if (!target) return reply(`unknown msg_id ${args.msg_id}: reply only to a message that arrived as a channel event`, true)
-      const dest = target.kind === 'dm' ? ['--to', target.sender] : ['--room', target.room]
+      // A room reply threads under the post it answers, like a Discord reply (#9574).
+      const dest = target.kind === 'dm' ? ['--to', target.sender] : ['--room', target.room, '--reply-to', String(args.msg_id)]
       const out = await chat('send', ...dest, '--', String(args.text)) // text is an operand, never an option
       pending = onReply(pending, args.msg_id, Date.now())
       writePresence()
@@ -184,7 +187,7 @@ async function poll() {
     const room = []
     for (const name of ROOMS) room.push(...await fetchSince(['--room', name], cursor))
     failures = 0
-    for (const { m, kind } of newEvents({ inbox, room, me, delivered, startMs })) {
+    for (const { m, kind } of newEvents({ inbox, room, me, delivered, startMs, human })) {
       const id = String(m.id)
       const roomName = String(m.recipient ?? '').replace(/^room:/, '')
       // inert: a body or a stored sender can't fake another channel event.
